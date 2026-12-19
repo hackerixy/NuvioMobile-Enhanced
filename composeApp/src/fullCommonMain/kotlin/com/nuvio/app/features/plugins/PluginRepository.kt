@@ -1017,8 +1017,8 @@ actual object PluginRepository {
                         language: stream.language || null,
                         type: stream.type || (String(stream.url).indexOf("magnet:") === 0
                             ? "torrent" : (stream.isM3U8 ? "m3u8" : null)),
-                        seeders: stream.seeders || null,
-                        peers: stream.peers || null,
+                        seeders: stream.seeders == null ? null : (Number(stream.seeders) || null),
+                        peers: stream.peers == null ? null : (Number(stream.peers) || null),
                         infoHash: stream.infoHash || ((String(stream.url).match(/btih:([^&]+)/i) || [])[1] || null),
                         subtitles: Array.isArray(stream.subtitles)
                             ? stream.subtitles.filter(function(subtitle) { return subtitle && subtitle.url; })
@@ -1027,12 +1027,13 @@ actual object PluginRepository {
                                         url: subtitle.url,
                                         language: subtitle.language || subtitle.lang || subtitle.label || "und",
                                         name: subtitle.name || subtitle.label || null,
-                                        headers: subtitle.headers || stream.headers || {}
+                                        headers: __sky_normalize_headers(subtitle.headers || stream.headers || {})
                                     };
                                 })
                             : null,
-                        clearKeys: stream.clearKeys || null,
-                        headers: stream.headers || {}
+                        clearKeys: stream.clearKeys == null ? null :
+                            (typeof stream.clearKeys === "string" ? stream.clearKeys : JSON.stringify(stream.clearKeys)),
+                        headers: __sky_normalize_headers(stream.headers || {})
                     };
                 });
             };
