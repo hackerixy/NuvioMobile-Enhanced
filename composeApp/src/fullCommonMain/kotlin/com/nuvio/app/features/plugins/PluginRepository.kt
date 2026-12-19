@@ -825,6 +825,9 @@ actual object PluginRepository {
         val pluginNameJson = kotlinx.serialization.json.JsonPrimitive(plugin.name).toString()
         return """
             globalThis.manifest = $manifestJson;
+            globalThis.providerId = manifest.providerId || "default";
+            globalThis.PROVIDER_ID = globalThis.providerId;
+
             function __sky_response(response, body) {
                 var responseHeaders = {};
                 ["content-type", "location", "set-cookie", "content-length", "server", "date"].forEach(function(name) {
@@ -841,6 +844,17 @@ actual object PluginRepository {
                     url: response.url,
                     finalUrl: response.url
                 };
+            }
+            function __sky_hybrid_response(response) {
+                var hybrid = new String(response.body || "");
+                ["body", "status", "statusCode", "code", "ok", "headers", "url", "finalUrl"].forEach(function(key) {
+                    Object.defineProperty(hybrid, key, {
+                        value: response[key],
+                        enumerable: true,
+                        configurable: true
+                    });
+                });
+                return hybrid;
             }
             function __sky_normalize_headers(input) {
                 var output = {};
@@ -860,16 +874,37 @@ actual object PluginRepository {
                 });
                 return output;
             }
-            globalThis.http_get = async function(url, headers) {
+            function __sky_form_body(body, headers) {
+                if (body == null) return "";
+                if (typeof body !== "object") {
+                    if (!Object.keys(headers).some(function(name) {
+                        return String(name).toLowerCase() === "content-type";
+                    })) headers["Content-Type"] = "application/x-www-form-urlencoded";
+                    return String(body);
+                }
+                var contentType = "";
+                Object.keys(headers).forEach(function(name) {
+                    if (String(name).toLowerCase() === "content-type") contentType = String(headers[name]);
+                });
+                if (contentType.toLowerCase().indexOf("application/json") !== -1) return JSON.stringify(body);
+                if (!contentType) headers["Content-Type"] = "application/x-www-form-urlencoded";
+                return Object.keys(body).map(function(name) {
+                    return encodeURIComponent(name) + "=" + encodeURIComponent(String(body[name]));
+                }).join("&");
+            }
+            globalThis.http_get = async function(url, headers, callback) {
                 var response = await fetch(url, {
                     method: "GET",
                     headers: __sky_normalize_headers(headers)
                 });
-                return __sky_response(response, await response.text());
+                var result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                if (typeof callback === "function") callback(result);
+                return result;
             };
-            globalThis.http_post = async function(url, headersOrOptions, bodyArgument) {
+            globalThis.http_post = async function(url, headersOrOptions, bodyArgument, callbackArgument) {
                 var headers = {};
                 var body = bodyArgument;
+                var callback = typeof bodyArgument === "function" ? bodyArgument : callbackArgument;
                 if (headersOrOptions && typeof headersOrOptions === "object" &&
                     (Object.prototype.hasOwnProperty.call(headersOrOptions, "headers") ||
                      Object.prototype.hasOwnProperty.call(headersOrOptions, "body"))) {
@@ -878,39 +913,41 @@ actual object PluginRepository {
                 } else {
                     headers = __sky_normalize_headers(headersOrOptions || {});
                 }
-                if (body != null && typeof body === "object") {
-                    var contentType = "";
-                    Object.keys(headers).forEach(function(name) {
-                        if (String(name).toLowerCase() === "content-type") contentType = String(headers[name]);
-                    });
-                    if (contentType.toLowerCase().indexOf("application/json") !== -1) {
-                        body = JSON.stringify(body);
-                    } else {
-                        body = Object.keys(body).map(function(name) {
-                            return encodeURIComponent(name) + "=" + encodeURIComponent(String(body[name]));
-                        }).join("&");
-                        if (!contentType) headers["Content-Type"] = "application/x-www-form-urlencoded";
-                    }
-                } else if (body != null && !Object.keys(headers).some(function(name) {
-                    return String(name).toLowerCase() === "content-type";
-                })) {
-                    headers["Content-Type"] = "application/x-www-form-urlencoded";
-                }
                 var response = await fetch(url, {
                     method: "POST",
                     headers: headers,
-                    body: body == null ? "" : String(body)
+                    body: __sky_form_body(body, headers)
                 });
-                return __sky_response(response, await response.text());
+                var result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                if (typeof callback === "function") callback(result);
+                return result;
             };
             globalThis.http_parallel = async function(requests) {
                 return await Promise.all((requests || []).map(async function(request) {
-                    try { return await globalThis.http_get(request.url, request.headers); }
-                    catch (error) {
+                    try {
+                        var method = String(request.method || "GET").toUpperCase();
+                        var result = method === "POST"
+                            ? await globalThis.http_post(request.url, request.headers || {}, request.body)
+                            : await globalThis.http_get(request.url, request.headers || {});
+                        return {
+                            body: result.body,
+                            status: result.status,
+                            statusCode: result.statusCode,
+                            code: result.code,
+                            ok: result.ok,
+                            headers: result.headers,
+                            url: result.url,
+                            finalUrl: result.finalUrl
+                        };
+                    } catch (error) {
                         return { body: "", status: 0, statusCode: 0, code: 0, ok: false, headers: {}, url: "", finalUrl: "" };
                     }
                 }));
             };
+            globalThis._fetch = async function(url, headers) {
+                return await globalThis.http_get(url, headers || {});
+            };
+
             globalThis.getPreference = async function(key) {
                 try {
                     var stored = await __plugin_get_preference(String(key));
@@ -920,9 +957,9 @@ actual object PluginRepository {
                     ? SCRAPER_SETTINGS[key] : null;
             };
             globalThis.readPreference = globalThis.getPreference;
-            globalThis.setPreference = async function(key, value) {
+            globalThis.setPreference = function(key, value) {
                 key = String(key);
-                await __plugin_set_preference(key, JSON.stringify(value));
+                __plugin_set_preference(key, JSON.stringify(value));
                 SCRAPER_SETTINGS[key] = value;
                 return true;
             };
@@ -933,9 +970,116 @@ actual object PluginRepository {
                     return await globalThis.getPreference(args.key);
                 }
                 if (method === "set_preference" || method === "set_storage") {
-                    return await globalThis.setPreference(args.key, args.value);
+                    return globalThis.setPreference(args.key, args.value);
+                }
+                if (method === "http_parallel") return await globalThis.http_parallel(args.requests || []);
+                if (method === "http_request") {
+                    return String(args.method || "GET").toUpperCase() === "POST"
+                        ? await globalThis.http_post(args.url, args.headers || {}, args.body)
+                        : await globalThis.http_get(args.url, args.headers || {});
+                }
+                if (method === "parse_html") return await globalThis.parse_html(args.html, args.selector, args.attr);
+                if (method === "crypto_decrypt_aes") {
+                    return await globalThis.crypto.decryptAES(args.data, args.key, args.iv, args.options);
                 }
                 return null;
+            };
+
+            globalThis.parse_html = async function(html, selector, attribute) {
+                try {
+                    var $ = cheerio.load(String(html || ""));
+                    return $(selector).map(function(index, element) {
+                        var node = $(element);
+                        return {
+                            text: node.text(),
+                            attr: attribute ? (node.attr(attribute) || null) : null,
+                            innerHTML: node.html() || ""
+                        };
+                    }).get();
+                } catch (error) {
+                    return [];
+                }
+            };
+            globalThis.nativeMd5 = function(value) {
+                return CryptoJS.MD5(String(value)).toString(CryptoJS.enc.Hex);
+            };
+            globalThis.nativeSha256 = function(value) {
+                return CryptoJS.SHA256(String(value)).toString(CryptoJS.enc.Hex);
+            };
+            function __sky_base64_bytes(value) {
+                var binary = atob(String(value || ""));
+                var bytes = new Uint8Array(binary.length);
+                for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                return bytes;
+            }
+            function __sky_bytes_base64(bytes) {
+                var binary = "";
+                for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+                return btoa(binary);
+            }
+            if (globalThis.crypto && globalThis.crypto.subtle) {
+                globalThis.crypto.decryptAES = async function(data, key, iv, options) {
+                    var mode = String(options && options.mode || "cbc").toLowerCase();
+                    var algorithm = mode.indexOf("gcm") !== -1 ? "AES-GCM" : "AES-CBC";
+                    var cryptoKey = await globalThis.crypto.subtle.importKey(
+                        "raw", __sky_base64_bytes(key), { name: algorithm }, false, ["decrypt"]
+                    );
+                    var plaintext = await globalThis.crypto.subtle.decrypt(
+                        { name: algorithm, iv: __sky_base64_bytes(iv) },
+                        cryptoKey,
+                        __sky_base64_bytes(data)
+                    );
+                    return new TextDecoder().decode(new Uint8Array(plaintext));
+                };
+                globalThis.crypto.pbkdf2 = async function(password, salt, iterations, keyLength) {
+                    var passwordKey = await globalThis.crypto.subtle.importKey(
+                        "raw", new TextEncoder().encode(String(password)), "PBKDF2", false, ["deriveBits"]
+                    );
+                    var derived = await globalThis.crypto.subtle.deriveBits(
+                        {
+                            name: "PBKDF2",
+                            salt: __sky_base64_bytes(salt),
+                            iterations: Number(iterations) || 1,
+                            hash: "SHA-256"
+                        },
+                        passwordKey,
+                        (Number(keyLength) || 32) * 8
+                    );
+                    return __sky_bytes_base64(new Uint8Array(derived));
+                };
+            }
+
+            globalThis.Actor = class Actor {
+                constructor(values) { Object.assign(this, values || {}); }
+            };
+            globalThis.Trailer = class Trailer {
+                constructor(values) { Object.assign(this, values || {}); }
+            };
+            globalThis.NextAiring = class NextAiring {
+                constructor(values) { Object.assign(this, values || {}); }
+            };
+            globalThis.MultimediaItem = class MultimediaItem {
+                constructor(values) {
+                    Object.assign(this, {
+                        type: "movie", status: "ongoing", playbackPolicy: "none",
+                        isAdult: false, streams: [], syncData: {}
+                    }, values || {});
+                }
+            };
+            globalThis.Episode = class Episode {
+                constructor(values) {
+                    Object.assign(this, {
+                        season: 0, episode: 0, dubStatus: "none",
+                        playbackPolicy: "none", streams: []
+                    }, values || {});
+                }
+            };
+            globalThis.StreamResult = class StreamResult {
+                constructor(values) { Object.assign(this, values || {}); }
+            };
+            globalThis.CloudStream = {
+                getLanguage: function() { return "en"; },
+                getRegion: function() { return "US"; }
             };
             $source
             if (typeof globalThis.getSettings === "function") {
