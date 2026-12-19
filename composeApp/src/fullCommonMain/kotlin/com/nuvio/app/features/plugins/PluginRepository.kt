@@ -1286,9 +1286,9 @@ actual object PluginRepository {
                         if (!results.length && depth < 2) {
                             var frameUrls = [];
                             try {
-                                var $frames = cheerio.load(page);
-                                $frames("iframe[src]").each(function() {
-                                    var frame = $frames(this).attr("src");
+                                var framesDoc = cheerio.load(page);
+                                framesDoc("iframe[src]").each(function() {
+                                    var frame = framesDoc(this).attr("src");
                                     if (frame) {
                                         try { frameUrls.push(new URL(frame, pageUrl).href); } catch (error) {}
                                     }
