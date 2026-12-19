@@ -12,6 +12,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.outputVolume
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSNotificationCenter
 import platform.MediaPlayer.MPVolumeView
 import platform.UIKit.UIApplication
@@ -36,6 +37,10 @@ private var playerLandscapeLockCount = 0
 
 @Composable
 actual fun LockPlayerToLandscape() {
+    remember {
+        PlayerOrientationPreference.setPortrait(NSUserDefaults.standardUserDefaults.boolForKey("nuvio.player.portrait"))
+        true
+    }
     DisposableEffect(Unit) {
         playerLandscapeLockCount += 1
         if (playerLandscapeLockCount == 1) {
@@ -48,7 +53,6 @@ actual fun LockPlayerToLandscape() {
         onDispose {
             playerLandscapeLockCount -= 1
             if (playerLandscapeLockCount == 0) {
-                PlayerOrientationPreference.reset()
                 NSNotificationCenter.defaultCenter.postNotificationName(
                     unlockPlayerOrientationNotification,
                     null,
@@ -58,6 +62,7 @@ actual fun LockPlayerToLandscape() {
     }
     val portrait by PlayerOrientationPreference.portrait.collectAsState()
     LaunchedEffect(portrait) {
+        NSUserDefaults.standardUserDefaults.setBool(portrait, forKey = "nuvio.player.portrait")
         NSNotificationCenter.defaultCenter.postNotificationName(
             if (portrait) preferPlayerPortraitNotification else preferPlayerLandscapeNotification,
             null,
