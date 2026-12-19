@@ -663,12 +663,20 @@ actual object PluginRepository {
             globalThis.manifest = $manifestJson;
             globalThis.http_get = async function(url, headers) {
                 var response = await fetch(url, { method: "GET", headers: headers || {} });
-                return { body: await response.text(), headers: {} };
+                return { body: await response.text(), status: response.status, headers: {} };
+            };
+            globalThis.http_post = async function(url, headers, body) {
+                var response = await fetch(url, {
+                    method: "POST",
+                    headers: headers || {},
+                    body: body == null ? "" : String(body)
+                });
+                return { body: await response.text(), status: response.status, headers: {} };
             };
             globalThis.http_parallel = async function(requests) {
                 return await Promise.all((requests || []).map(async function(request) {
                     try { return await globalThis.http_get(request.url, request.headers); }
-                    catch (error) { return { body: "", headers: {} }; }
+                    catch (error) { return { body: "", status: 0, headers: {} }; }
                 }));
             };
             $source
