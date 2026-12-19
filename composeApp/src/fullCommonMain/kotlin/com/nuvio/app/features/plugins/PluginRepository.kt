@@ -1194,7 +1194,7 @@ actual object PluginRepository {
                         var stream = new StreamResult({
                             url: url,
                             source: label || undefined,
-                            quality: type === "m3u8" ? "Auto" : undefined,
+                            quality: (type === "m3u8" || (!type && /\.m3u8(?:[?#]|$)/i.test(url))) ? "Auto" : undefined,
                             type: type || (/\.m3u8(?:[?#]|$)/i.test(url) ? "m3u8" : (/\.mpd(?:[?#]|$)/i.test(url) ? "dash" : "video")),
                             headers: pageUrl ? { Referer: pageUrl } : {}
                         });
@@ -1309,10 +1309,12 @@ actual object PluginRepository {
                             var part1 = /['"]([^'"]+)['"]/.exec(innerHtml);
                             var tapeUrl = part2 ? "https:" + part2[1] + part2[2] : (part1 ? "https:" + part1[1] : "");
                             tapeUrl = tapeUrl.replace(/&amp;/g, "&");
-                            if (tapeUrl.indexOf("https:/") === 0 && tapeUrl.indexOf("https://") !== 0) {
-                                tapeUrl = tapeUrl.replace(/^https:\//, "https://");
-                            } else if (tapeUrl.charAt(0) === "/") {
-                                tapeUrl = "https://streamtape.com" + tapeUrl;
+                            if (tapeUrl.indexOf("https://") !== 0 && tapeUrl.indexOf("http://") !== 0) {
+                                if (tapeUrl.indexOf("https:/") === 0) {
+                                    tapeUrl = "https://streamtape.com/" + tapeUrl.slice("https:/".length).replace(/^\/+/, "");
+                                } else if (tapeUrl.charAt(0) === "/") {
+                                    tapeUrl = "https://streamtape.com" + tapeUrl;
+                                }
                             }
                             if (!tapeUrl || tapeUrl === "https:") return [];
                             return [makeStream(tapeUrl, "https://streamtape.com", "StreamTape", "video")];
