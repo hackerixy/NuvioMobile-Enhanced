@@ -1447,7 +1447,7 @@ actual object PluginRepository {
                         if (subtitleTracks.length) {
                             stream.subtitles = subtitleTracks.map(function(subtitle) {
                                 return {
-                                    url: subtitle.url,
+                                    url: __sky_resolve_magic_url(subtitle.url, subtitle.headers || stream.headers || {}).url,
                                     language: subtitle.language || subtitle.name || "und",
                                     name: subtitle.name || null,
                                     headers: pageUrl ? { Referer: pageUrl } : {}
@@ -1820,7 +1820,7 @@ actual object PluginRepository {
                                         url: subtitle.url,
                                         language: subtitle.language || subtitle.lang || subtitle.label || subtitle.name || "und",
                                         name: subtitle.name || subtitle.label || null,
-                                        headers: __sky_normalize_headers(subtitle.headers || stream.headers || {})
+                                        headers: __sky_resolve_magic_url(subtitle.url, subtitle.headers || stream.headers || {}).headers
                                     };
                                 })
                             : null,
@@ -1830,7 +1830,7 @@ actual object PluginRepository {
                         drmKid: stream.drmKid || null,
                         drmKey: stream.drmKey || null,
                         licenseUrl: stream.licenseUrl || null,
-                        headers: __sky_normalize_headers(stream.headers || {}),
+                        headers: resolved.headers,
                         behaviorHints: {
                             proxyHeaders: stream.behaviorHints && stream.behaviorHints.proxyHeaders
                                 ? {
