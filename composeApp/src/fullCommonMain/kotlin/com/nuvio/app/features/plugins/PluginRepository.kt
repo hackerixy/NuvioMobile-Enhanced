@@ -3,6 +3,9 @@ package com.nuvio.app.features.plugins
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.addons.httpRequestRaw
+import no.synth.kmpzip.io.ByteArrayOutputStream
+import no.synth.kmpzip.zip.ZipInputStream
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -70,6 +73,11 @@ private data class LoadedPluginState(
     val state: PluginsUiState,
     val requiresMigration: Boolean,
 )
+
+private const val MAX_SKYSTREAM_ARCHIVE_BYTES = 20 * 1024 * 1024
+private const val MAX_SKYSTREAM_ARCHIVE_ENTRIES = 512
+private const val MAX_SKYSTREAM_ENTRY_BYTES = 4 * 1024 * 1024
+private const val MAX_SKYSTREAM_INFLATED_BYTES = 12 * 1024 * 1024
 
 actual object PluginRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -638,7 +646,19 @@ actual object PluginRepository {
     private suspend fun fetchSkyStreamPluginSources(
         plugins: List<SkyStreamUniverseManifest.Plugin>,
     ): Map<String, String> {
-        val requestedByRepository = plugins.mapNotNull { plugin ->
+        // The published .sky archive is authoritative. Source-tree lookup is a
+        // compatibility fallback for older repositories that omit usable archives.
+        val resolved = mutableMapOf<String, String>()
+        plugins.forEach { plugin ->
+            runCatching { fetchSkyStreamArchiveSource(plugin) }
+                .onSuccess { source -> if (source != null) resolved[plugin.packageName] = source }
+                .onFailure { error ->
+                    log.w { "SkyStream archive rejected for ${plugin.packageName}: ${error.message}" }
+                }
+        }
+
+        val missingPlugins = plugins.filterNot { resolved.containsKey(it.packageName) }
+        val requestedByRepository = missingPlugins.mapNotNull { plugin ->
             val prefix = "https://raw.githubusercontent.com/"
             if (!plugin.packageUrl.startsWith(prefix)) return@mapNotNull null
             val parts = plugin.packageUrl.removePrefix(prefix).split('/')
@@ -646,7 +666,6 @@ actual object PluginRepository {
             Triple("${parts[0]}/${parts[1]}/${parts[2]}", plugin.packageName, parts)
         }.groupBy({ it.first }, { it })
 
-        val resolved = mutableMapOf<String, String>()
         requestedByRepository.forEach { (repositoryKey, requests) ->
             val first = requests.first()
             val owner = first.third[0]
@@ -678,12 +697,8 @@ actual object PluginRepository {
                 val listedPackage = manifestObject["packageName"]?.jsonPrimitive?.contentOrNull
                     ?: manifestObject["id"]?.jsonPrimitive?.contentOrNull
                     ?: continue
-                if (listedPackage !in wantedPackages) continue
-                val bundledPath = if (base.isEmpty()) {
-                    ".build/plugin.bundled.js"
-                } else {
-                    "$base/.build/plugin.bundled.js"
-                }
+                if (listedPackage !in wantedPackages || resolved.containsKey(listedPackage)) continue
+                val bundledPath = if (base.isEmpty()) ".build/plugin.bundled.js" else "$base/.build/plugin.bundled.js"
                 val sourcePath = if (base.isEmpty()) "plugin.js" else "$base/plugin.js"
                 val source = listOf(bundledPath, sourcePath).firstNotNullOfOrNull { candidate ->
                     runCatching {
@@ -701,6 +716,80 @@ actual object PluginRepository {
             log.i { "SkyStream source resolution $repositoryKey: ${resolved.keys.intersect(wantedPackages).size}/${wantedPackages.size} plugins" }
         }
         return resolved
+    }
+
+    private suspend fun fetchSkyStreamArchiveSource(
+        plugin: SkyStreamUniverseManifest.Plugin,
+    ): String? {
+        val response = httpRequestRaw(
+            method = "GET",
+            url = plugin.packageUrl,
+            headers = mapOf("Accept" to "application/octet-stream"),
+            body = "",
+            maxResponseBodyBytes = MAX_SKYSTREAM_ARCHIVE_BYTES,
+        )
+        require(response.status in 200..299) {
+            "Archive download returned HTTP ${response.status}"
+        }
+        val archive = response.bodyBytes
+        require(archive.isNotEmpty() && archive.size <= MAX_SKYSTREAM_ARCHIVE_BYTES) {
+            "SkyStream archive is empty or exceeds the size limit"
+        }
+
+        val zip = ZipInputStream(archive)
+        val extracted = mutableMapOf<String, ByteArray>()
+        var totalInflated = 0
+        var entryCount = 0
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            entryCount += 1
+            require(entryCount <= MAX_SKYSTREAM_ARCHIVE_ENTRIES) {
+                "SkyStream archive contains too many entries"
+            }
+            val normalizedName = entry.name.replace('\\\\', '/').trimStart('/')
+            require(normalizedName.isNotBlank() && normalizedName.split('/').none { it == ".." }) {
+                "SkyStream archive contains an unsafe path"
+            }
+            if (!entry.isDirectory) {
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var entryBytes = 0
+                while (true) {
+                    val count = zip.read(buffer, 0, buffer.size)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    entryBytes += count
+                    totalInflated += count
+                    require(entryBytes <= MAX_SKYSTREAM_ENTRY_BYTES && totalInflated <= MAX_SKYSTREAM_INFLATED_BYTES) {
+                        "SkyStream archive expands beyond the allowed size"
+                    }
+                    output.write(buffer, 0, count)
+                }
+                if (normalizedName.endsWith("plugin.json") || normalizedName.endsWith("plugin.js") ||
+                    normalizedName.endsWith(".build/plugin.bundled.js")) {
+                    extracted[normalizedName] = output.toByteArray()
+                }
+            }
+            zip.closeEntry()
+        }
+
+        val manifestBytes = extracted.entries.firstOrNull { it.key.substringAfterLast('/') == "plugin.json" }?.value
+            ?: error("SkyStream archive is missing plugin.json")
+        val manifest = json.parseToJsonElement(manifestBytes.decodeToString()) as? kotlinx.serialization.json.JsonObject
+            ?: error("SkyStream plugin.json is invalid")
+        val archivePackage = manifest["packageName"]?.jsonPrimitive?.contentOrNull
+            ?: manifest["id"]?.jsonPrimitive?.contentOrNull
+        require(archivePackage == plugin.packageName) {
+            "SkyStream archive package identity does not match the repository entry"
+        }
+        val sourceBytes = extracted.entries.firstOrNull { it.key.endsWith(".build/plugin.bundled.js") }?.value
+            ?: extracted.entries.firstOrNull { it.key.substringAfterLast('/') == "plugin.js" }?.value
+            ?: error("SkyStream archive is missing its JavaScript entry point")
+        val source = sourceBytes.decodeToString()
+        require(source.isNotBlank() && !source.contains("\u0000")) {
+            "SkyStream archive JavaScript is empty or invalid"
+        }
+        return source
     }
 
     private fun buildSkyStreamAdapter(
