@@ -1105,7 +1105,7 @@ actual object PluginRepository {
                     for (var i = index + 1; i < value.length; i++) {
                         var ch = value.charAt(i);
                         if (escaped) escaped = false;
-                        else if (ch === "\\\\") escaped = true;
+                        else if (ch === "\\") escaped = true;
                         else if (ch === quote) return { value: __sky_unpack_literal(value.slice(index + 1, i)), end: i + 1 };
                     }
                     return null;
