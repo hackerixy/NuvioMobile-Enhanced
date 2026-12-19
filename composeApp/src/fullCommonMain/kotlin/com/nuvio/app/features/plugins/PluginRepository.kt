@@ -29,6 +29,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
@@ -426,6 +428,14 @@ actual object PluginRepository {
         val storageProfileId = currentProfileId
         return withContext(Dispatchers.Default) {
             val payload = httpGetText(manifestUrl)
+            if (SkyStreamUniverseManifest.isRepository(payload)) {
+                return@withContext fetchSkyStreamRepositoryData(
+                    manifestUrl = manifestUrl,
+                    rootPayload = payload,
+                    previousScrapers = previousScrapers,
+                    storageProfileId = storageProfileId,
+                )
+            }
             val manifest = PluginManifestParser.parse(payload)
             val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
 
@@ -487,6 +497,217 @@ actual object PluginRepository {
             )
             repo to scrapers
         }
+    }
+
+    /**
+     * Loads a SkyStream mega-repository (or a regular SkyStream repository)
+     * and adapts its GitHub-hosted plugin sources to Nuvio's getStreams contract.
+     *
+     * SkyStream's public repositories publish .sky ZIPs in their plugin lists.
+     * Their source repositories also contain the unpacked plugin.json/plugin.js
+     * pair; resolving that source keeps the JavaScript itself running in Nuvio's
+     * existing QuickJS sandbox rather than executing an untrusted downloaded
+     * archive through a platform-specific installer.
+     */
+    private suspend fun fetchSkyStreamRepositoryData(
+        manifestUrl: String,
+        rootPayload: String,
+        previousScrapers: Map<String, PluginScraper>,
+        storageProfileId: Int,
+    ): Pair<PluginRepositoryItem, List<PluginScraper>> {
+        val root = SkyStreamUniverseManifest.parseRepository(rootPayload, manifestUrl)
+        val visited = mutableSetOf<String>()
+        val pending = ArrayDeque<Pair<SkyStreamUniverseManifest.Repository, Int>>()
+        pending.add(root to 0)
+        val discovered = linkedMapOf<String, SkyStreamUniverseManifest.Plugin>()
+
+        while (pending.isNotEmpty() && visited.size < 32) {
+            val (repository, depth) = pending.removeFirst()
+            if (!visited.add(repository.manifestUrl)) continue
+            require(depth <= 4) { "SkyStream repository nesting is too deep" }
+
+            repository.includedRepositories.forEach { childUrl ->
+                if (childUrl !in visited && depth < 4) {
+                    val childPayload = httpGetText(childUrl)
+                    val child = SkyStreamUniverseManifest.parseRepository(childPayload, childUrl)
+                    pending.add(child to depth + 1)
+                }
+            }
+
+            repository.pluginLists.forEach { listUrl ->
+                val listPayload = httpGetText(listUrl)
+                SkyStreamUniverseManifest.parsePluginList(listPayload, repository)
+                    .forEach { plugin -> discovered.putIfAbsent(plugin.packageName, plugin) }
+            }
+        }
+
+        require(discovered.isNotEmpty()) { "SkyStream repository contains no plugins" }
+        val scrapers = discovered.values.mapNotNull { plugin ->
+            runCatching {
+                val source = fetchSkyStreamPluginSource(plugin.packageUrl, plugin.packageName)
+                    ?: error("No compatible plugin.js source found for ${plugin.packageName}")
+                val code = buildSkyStreamAdapter(source, plugin)
+                val scraperId = "${manifestUrl.lowercase()}:skystream:${plugin.packageName}"
+                PluginStorage.saveScraperCode(
+                    profileId = storageProfileId,
+                    scraperId = scraperId,
+                    code = code,
+                    overwrite = true,
+                )
+                val previous = previousScrapers[scraperId]
+                val categories = plugin.categories.map { category ->
+                    when (category.lowercase()) {
+                        "movie", "movies" -> "movie"
+                        "tvseries", "series", "show" -> "tv"
+                        else -> category.lowercase()
+                    }
+                }.filter { it == "movie" || it == "tv" }.distinct().ifEmpty { listOf("movie", "tv") }
+                PluginScraper(
+                    id = scraperId,
+                    repositoryUrl = manifestUrl,
+                    name = plugin.name,
+                    description = plugin.description.orEmpty(),
+                    version = plugin.version ?: "1",
+                    filename = plugin.packageUrl,
+                    supportedTypes = categories,
+                    enabled = previous?.enabled ?: true,
+                    manifestEnabled = true,
+                    hasSettings = false,
+                    contentLanguage = plugin.languages,
+                    code = code,
+                )
+            }.onFailure { error ->
+                log.w { "Skipping SkyStream plugin ${plugin.packageName}: ${error.message}" }
+            }.getOrNull()
+        }
+
+        require(scrapers.isNotEmpty()) {
+            "SkyStream repository metadata loaded, but no compatible JavaScript plugins were found"
+        }
+        return PluginRepositoryItem(
+            manifestUrl = manifestUrl,
+            name = root.name,
+            description = root.description,
+            version = root.id ?: "v1",
+            scraperCount = scrapers.size,
+            lastUpdated = currentEpochMillis(),
+            isRefreshing = false,
+            errorMessage = null,
+        ) to scrapers
+    }
+
+    private suspend fun fetchSkyStreamPluginSource(
+        packageUrl: String,
+        packageName: String,
+    ): String? {
+        val rawPrefix = "https://raw.githubusercontent.com/"
+        if (!packageUrl.startsWith(rawPrefix)) return null
+        val parts = packageUrl.removePrefix(rawPrefix).split('/')
+        if (parts.size < 5) return null
+        val owner = parts[0]
+        val repository = parts[1]
+        val branch = parts[2]
+        val apiUrl = "https://api.github.com/repos/$owner/$repository/git/trees/$branch?recursive=1"
+        val treePayload = httpGetText(apiUrl)
+        val treeRoot = json.parseToJsonElement(treePayload) as? kotlinx.serialization.json.JsonObject
+            ?: return null
+        val entries = treeRoot["tree"] as? kotlinx.serialization.json.JsonArray ?: return null
+        val manifestPaths = entries.mapNotNull { entry ->
+            val item = entry as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val itemPath = item["path"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            itemPath.takeIf { it.endsWith("/plugin.json") || it == "plugin.json" }
+        }.take(250)
+
+        for (manifestPath in manifestPaths) {
+            val base = manifestPath.substringBeforeLast('/', "")
+            val manifestCode = httpGetText(
+                "https://raw.githubusercontent.com/$owner/$repository/$branch/$manifestPath",
+            )
+            val manifestObject = runCatching {
+                json.parseToJsonElement(manifestCode) as? kotlinx.serialization.json.JsonObject
+            }.getOrNull() ?: continue
+            val listedPackage = manifestObject["packageName"]?.jsonPrimitive?.contentOrNull
+                ?: manifestObject["id"]?.jsonPrimitive?.contentOrNull
+            if (listedPackage != packageName) continue
+            val sourcePath = if (base.isEmpty()) "plugin.js" else "$base/plugin.js"
+            return httpGetText(
+                "https://raw.githubusercontent.com/$owner/$repository/$branch/$sourcePath",
+            )
+        }
+        return null
+    }
+
+    private fun buildSkyStreamAdapter(
+        source: String,
+        plugin: SkyStreamUniverseManifest.Plugin,
+    ): String {
+        val manifestJson = kotlinx.serialization.json.buildJsonObject {
+            put("baseUrl", plugin.baseUrl ?: "")
+            put("packageName", plugin.packageName)
+            put("name", plugin.name)
+        }.toString()
+        return source + "\n" + """
+            globalThis.manifest = $manifestJson;
+            globalThis.http_get = async function(url, headers) {
+                var response = await fetch(url, { method: "GET", headers: headers || {} });
+                return { body: await response.text(), headers: {} };
+            };
+            globalThis.http_parallel = async function(requests) {
+                return await Promise.all((requests || []).map(async function(request) {
+                    try { return await globalThis.http_get(request.url, request.headers); }
+                    catch (error) { return { body: "", headers: {} }; }
+                }));
+            };
+            globalThis.getStreams = async function(tmdbId, mediaType, season, episode) {
+                var key = __get_tmdb_api_key();
+                var kind = String(mediaType || "movie").toLowerCase() === "tv" ? "tv" : "movie";
+                var metadataResponse = await fetch(
+                    "https://api.themoviedb.org/3/" + kind + "/" + encodeURIComponent(String(tmdbId)) +
+                    "?api_key=" + encodeURIComponent(key)
+                );
+                if (!metadataResponse.ok) return [];
+                var metadata = await metadataResponse.json();
+                var title = metadata.title || metadata.name;
+                if (!title) return [];
+                var searchResponse = await new Promise(function(resolve) {
+                    globalThis.search(title, resolve);
+                });
+                var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
+                    ? searchResponse.data : [];
+                if (!candidates.length) return [];
+                var normalizedTitle = String(title).toLowerCase().replace(/[^a-z0-9]+/g, "");
+                var item = candidates.find(function(candidate) {
+                    return String(candidate.title || "").toLowerCase().replace(/[^a-z0-9]+/g, "") === normalizedTitle;
+                }) || candidates[0];
+                var detailResponse = await new Promise(function(resolve) {
+                    globalThis.load(item.url, resolve);
+                });
+                var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
+                var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
+                if (!episodes.length) return [];
+                var selected = episodes.find(function(entry) {
+                    return Number(entry.season) === Number(season || 0) &&
+                        Number(entry.episode) === Number(episode || 0);
+                }) || episodes[0];
+                var streamsResponse = await new Promise(function(resolve) {
+                    globalThis.loadStreams(selected.url, resolve);
+                });
+                var streams = streamsResponse && streamsResponse.success && Array.isArray(streamsResponse.data)
+                    ? streamsResponse.data : [];
+                return streams.filter(function(stream) { return stream && stream.url; }).map(function(stream) {
+                    return {
+                        title: title,
+                        name: stream.name || stream.source || "SkyStream",
+                        provider: $pluginName,
+                        url: stream.url,
+                        quality: stream.quality || null,
+                        size: stream.size || null,
+                        type: stream.type || (stream.isM3U8 ? "m3u8" : null),
+                        headers: stream.headers || {}
+                    };
+                });
+            };
+        """.trimIndent().replace("$pluginName", plugin.name)
     }
 
     private fun PluginManifestScraper.isSupportedOnCurrentPlatform(): Boolean {
@@ -661,7 +882,8 @@ actual object PluginRepository {
     private fun ensureManifestSuffix(url: String): String {
         val path = url.substringBefore("?").trimEnd('/')
         val query = url.substringAfter("?", "")
-        val withSuffix = if (path.endsWith("/manifest.json")) path else "$path/manifest.json"
+        val fileName = path.substringAfterLast('/')
+        val withSuffix = if (path.endsWith("/manifest.json") || fileName.endsWith(".json", ignoreCase = true)) path else "$path/manifest.json"
         return if (query.isEmpty()) withSuffix else "$withSuffix?$query"
     }
 
@@ -677,7 +899,8 @@ actual object PluginRepository {
         val withoutFragment = normalizedScheme.substringBefore("#")
         val query = withoutFragment.substringAfter("?", "")
         val path = withoutFragment.substringBefore("?").trimEnd('/')
-        val manifestPath = if (path.endsWith("/manifest.json")) path else "$path/manifest.json"
+        val fileName = path.substringAfterLast('/')
+        val manifestPath = if (path.endsWith("/manifest.json") || fileName.endsWith(".json", ignoreCase = true)) path else "$path/manifest.json"
         return if (query.isEmpty()) manifestPath else "$manifestPath?$query"
     }
 
