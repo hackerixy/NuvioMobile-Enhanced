@@ -1031,8 +1031,7 @@ actual object PluginRepository {
                                     };
                                 })
                             : null,
-                        clearKeys: stream.clearKeys == null ? null :
-                            (typeof stream.clearKeys === "string" ? stream.clearKeys : JSON.stringify(stream.clearKeys)),
+                        clearKeys: stream.clearKeys || null,
                         headers: __sky_normalize_headers(stream.headers || {})
                     };
                 });
