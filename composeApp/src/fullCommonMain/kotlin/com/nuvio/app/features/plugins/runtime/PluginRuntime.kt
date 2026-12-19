@@ -110,6 +110,11 @@ internal object PluginRuntime {
         withTimeout(PLUGIN_TIMEOUT_MS) {
             val jsRuntime = JsRuntime()
             val deferred = CompletableDeferred<String?>()
+            val settingsMap = runCatching {
+                json.decodeFromString<Map<String, JsonElement>>(
+                    PluginStorage.loadScraperSettings(scraperId) ?: "{}",
+                )
+            }.getOrElse { emptyMap() }.toMutableMap()
 
             try {
                 jsRuntime.use {
@@ -117,8 +122,15 @@ internal object PluginRuntime {
                         addModule(
                             HostFunctions(
                                 scraperId = scraperId,
-                                scraperSettingsJson = PluginStorage.loadScraperSettings(scraperId) ?: "{}",
+                                scraperSettingsJson = JsonObject(settingsMap).toString(),
                                 onResult = {},
+                                onPreferenceGet = { key -> settingsMap[key]?.toString() },
+                                onPreferenceSet = { key, value ->
+                                    val parsed = runCatching { json.parseToJsonElement(value) }
+                                        .getOrElse { JsonPrimitive(value) }
+                                    settingsMap[key] = parsed
+                                    PluginStorage.saveScraperSettings(scraperId, JsonObject(settingsMap).toString())
+                                },
                             ),
                         )
                         addModule(FetchBridge())
@@ -182,12 +194,20 @@ internal object PluginRuntime {
         val deferred = CompletableDeferred<String>()
 
         val domBridge = DomBridge()
+        val preferenceState = scraperSettings.toMutableMap()
         val hostRegistry = HostApiRegistry().apply {
             addModule(
                 HostFunctions(
                     scraperId = scraperId,
-                    scraperSettingsJson = JsonObject(scraperSettings).toString(),
+                    scraperSettingsJson = JsonObject(preferenceState).toString(),
                     onResult = { deferred.complete(it) },
+                    onPreferenceGet = { key -> preferenceState[key]?.toString() },
+                    onPreferenceSet = { key, value ->
+                        val parsed = runCatching { json.parseToJsonElement(value) }
+                            .getOrElse { JsonPrimitive(value) }
+                        preferenceState[key] = parsed
+                        PluginStorage.saveScraperSettings(scraperId, JsonObject(preferenceState).toString())
+                    },
                 ),
             )
             addModule(FetchBridge(deadline))
