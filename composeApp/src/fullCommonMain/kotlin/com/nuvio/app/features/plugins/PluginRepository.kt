@@ -849,7 +849,8 @@ actual object PluginRepository {
                 var title = metadata.title || metadata.name;
                 if (!title) return [];
                 var searchResponse = await new Promise(function(resolve) {
-                    globalThis.search(title, resolve);
+                    // SkyStream's callback contract is search(query, page, callback).
+                    globalThis.search(title, 1, resolve);
                 });
                 var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
                     ? searchResponse.data : [];
@@ -863,13 +864,20 @@ actual object PluginRepository {
                 });
                 var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
-                if (!episodes.length) return [];
-                var selected = episodes.find(function(entry) {
-                    return Number(entry.season) === Number(season || 0) &&
-                        Number(entry.episode) === Number(episode || 0);
-                }) || episodes[0];
+                var streamTargetUrl = item.url;
+                if (kind === "tv") {
+                    if (!episodes.length) return [];
+                    var selected = episodes.find(function(entry) {
+                        return Number(entry.season) === Number(season || 0) &&
+                            Number(entry.episode) === Number(episode || 0);
+                    }) || episodes[0];
+                    streamTargetUrl = selected && selected.url;
+                } else if (detail && typeof detail.url === "string" && detail.url) {
+                    streamTargetUrl = detail.url;
+                }
+                if (!streamTargetUrl) return [];
                 var streamsResponse = await new Promise(function(resolve) {
-                    globalThis.loadStreams(selected.url, resolve);
+                    globalThis.loadStreams(streamTargetUrl, resolve);
                 });
                 var streams = streamsResponse && streamsResponse.success && Array.isArray(streamsResponse.data)
                     ? streamsResponse.data : [];
