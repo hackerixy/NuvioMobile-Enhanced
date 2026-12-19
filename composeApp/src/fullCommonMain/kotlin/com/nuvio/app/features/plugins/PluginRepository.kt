@@ -1169,7 +1169,10 @@ actual object PluginRepository {
             // Generic fallback for extractor links when a bundled provider does not
             // ship a host-specific skystream-extractors implementation.
             if (typeof globalThis.loadExtractor !== "function") {
-                globalThis.loadExtractor = async function(input, referer) {
+                globalThis.loadExtractor = async function(input, refererOrCallback, callbackArgument) {
+                    var callback = typeof refererOrCallback === "function" ? refererOrCallback : callbackArgument;
+                    var referer = typeof refererOrCallback === "string" ? refererOrCallback :
+                        (input && typeof input === "object" ? input.referer || "" : "");
                     var startUrl = typeof input === "string" ? input : (input && (input.url || input.link)) || "";
                     if (!/^https?:\/\//i.test(startUrl) && !/^magnet:/i.test(startUrl)) return [];
                     var visited = {};
@@ -1241,7 +1244,13 @@ actual object PluginRepository {
                         }
                         return results;
                     }
-                    return resolvePage(startUrl, referer || "", 0);
+                    var resolvedStreams = await resolvePage(startUrl, referer || "", 0);
+                    if (typeof callback === "function") {
+                        resolvedStreams.forEach(function(stream) {
+                            try { callback(stream); } catch (error) {}
+                        });
+                    }
+                    return resolvedStreams;
                 };
             }
             $source
