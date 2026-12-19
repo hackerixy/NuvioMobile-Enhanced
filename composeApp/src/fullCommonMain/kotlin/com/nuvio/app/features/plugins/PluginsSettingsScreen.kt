@@ -282,7 +282,7 @@ fun PluginsSettingsPageContent(
                             "https://raw.githubusercontent.com/akashdh11/sky-universe/main/mega_repo.json",
                         )) {
                             is AddPluginRepositoryResult.Success -> {
-                                message = installedTemplate.replace("%1\\$s", result.repository.name)
+                                message = installedTemplate.replace("%1\$s", result.repository.name)
                             }
                             is AddPluginRepositoryResult.Error -> {
                                 message = result.message
