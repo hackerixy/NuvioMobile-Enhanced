@@ -604,10 +604,12 @@ actual object PluginRepository {
                     val categories = plugin.categories.map { category ->
                         when (category.lowercase()) {
                             "movie", "movies" -> "movie"
-                            "tvseries", "series", "show" -> "tv"
+                            "tvseries", "series", "show", "asian drama", "kdrama" -> "tv"
+                            "anime", "animemovie", "anime-movie" -> "anime"
                             else -> category.lowercase()
                         }
-                    }.filter { it == "movie" || it == "tv" }.distinct().ifEmpty { listOf("movie", "tv") }
+                    }.filter { it == "movie" || it == "tv" || it == "anime" }
+                        .distinct().ifEmpty { listOf("movie", "tv") }
                     PluginScraper(
                         id = scraperId,
                         repositoryUrl = manifestUrl,
@@ -930,11 +932,19 @@ actual object PluginRepository {
             }
             globalThis.getStreams = async function(tmdbId, mediaType, season, episode) {
                 var key = __get_tmdb_api_key();
-                var kind = String(mediaType || "movie").toLowerCase() === "tv" ? "tv" : "movie";
-                var metadataResponse = await fetch(
-                    "https://api.themoviedb.org/3/" + kind + "/" + encodeURIComponent(String(tmdbId)) +
-                    "?api_key=" + encodeURIComponent(key)
-                );
+                var requestedType = String(mediaType || "movie").toLowerCase();
+                var kind = requestedType === "tv" || requestedType === "series" || requestedType === "anime"
+                    ? "tv" : "movie";
+                var metadataUrl = "https://api.themoviedb.org/3/" + kind + "/" +
+                    encodeURIComponent(String(tmdbId)) + "?api_key=" + encodeURIComponent(key);
+                var metadataResponse = await fetch(metadataUrl);
+                if (!metadataResponse.ok && requestedType === "anime" && kind === "tv") {
+                    kind = "movie";
+                    metadataResponse = await fetch(
+                        "https://api.themoviedb.org/3/movie/" + encodeURIComponent(String(tmdbId)) +
+                        "?api_key=" + encodeURIComponent(key)
+                    );
+                }
                 if (!metadataResponse.ok) return [];
                 var metadata = await metadataResponse.json();
                 var title = metadata.title || metadata.name;
