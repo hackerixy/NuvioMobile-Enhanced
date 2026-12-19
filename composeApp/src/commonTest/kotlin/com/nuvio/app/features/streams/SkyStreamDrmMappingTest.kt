@@ -59,12 +59,16 @@ class SkyStreamDrmMappingTest {
         val stream = PluginRuntimeResult(
             title = "Proxy stream",
             url = "https://cdn.example.com/video.m3u8",
+            headers = mapOf("User-Agent" to "SkyStreamTest", "referer" to "https://old.example.com"),
             proxyRequestHeaders = mapOf("Referer" to "https://origin.example.com"),
             proxyResponseHeaders = mapOf("Access-Control-Allow-Origin" to "*"),
         ).toStreamItem(scraper)
 
         assertEquals(
-            mapOf("Referer" to "https://origin.example.com"),
+            mapOf(
+                "User-Agent" to "SkyStreamTest",
+                "Referer" to "https://origin.example.com",
+            ),
             stream.behaviorHints.proxyHeaders?.request,
         )
         assertEquals(
