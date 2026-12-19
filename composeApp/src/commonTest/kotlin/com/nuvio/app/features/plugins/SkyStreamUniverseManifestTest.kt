@@ -50,6 +50,8 @@ class SkyStreamUniverseManifestTest {
                   "name": "4K HD",
                   "version": 15,
                   "baseUrl": "https://4khdhub.one",
+                  "domains": [{"name":"mirror","url":"https://mirror.example"}],
+                  "hasSettings": true,
                   "languages": ["en"],
                   "categories": ["Movie", "TvSeries"],
                   "url": "https://example.org/dist/dev.akash.stars.4khd.sky"
@@ -62,6 +64,8 @@ class SkyStreamUniverseManifestTest {
         assertEquals("dev.akash.stars.4khd", plugins.single().packageName)
         assertEquals("15", plugins.single().version)
         assertEquals("https://4khdhub.one", plugins.single().baseUrl)
+        assertEquals(listOf("https://mirror.example"), plugins.single().domains)
+        assertEquals(true, plugins.single().hasSettings)
         assertEquals("Stars", plugins.single().repositoryName)
     }
 
