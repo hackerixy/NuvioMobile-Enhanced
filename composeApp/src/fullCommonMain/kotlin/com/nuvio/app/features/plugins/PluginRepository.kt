@@ -528,16 +528,32 @@ actual object PluginRepository {
 
             repository.includedRepositories.forEach { childUrl ->
                 if (childUrl !in visited && depth < 4) {
-                    val childPayload = httpGetText(childUrl)
-                    val child = SkyStreamUniverseManifest.parseRepository(childPayload, childUrl)
-                    pending.add(child to depth + 1)
+                    val childPayload = runCatching { httpGetText(childUrl) }.getOrElse { error ->
+                        log.w { "SkyStream child repository unavailable: $childUrl (${error.message})" }
+                        return@forEach
+                    }
+                    runCatching {
+                        SkyStreamUniverseManifest.parseRepository(childPayload, childUrl)
+                    }.onSuccess { child ->
+                        pending.add(child to depth + 1)
+                    }.onFailure { error ->
+                        log.w { "Skipping invalid SkyStream child repository $childUrl: ${error.message}" }
+                    }
                 }
             }
 
             repository.pluginLists.forEach { listUrl ->
-                val listPayload = httpGetText(listUrl)
-                SkyStreamUniverseManifest.parsePluginList(listPayload, repository)
-                    .forEach { plugin -> discovered.putIfAbsent(plugin.packageName, plugin) }
+                val listPayload = runCatching { httpGetText(listUrl) }.getOrElse { error ->
+                    log.w { "SkyStream plugin list unavailable: $listUrl (${error.message})" }
+                    return@forEach
+                }
+                runCatching {
+                    SkyStreamUniverseManifest.parsePluginList(listPayload, repository)
+                }.onSuccess { plugins ->
+                    plugins.forEach { plugin -> discovered.putIfAbsent(plugin.packageName, plugin) }
+                }.onFailure { error ->
+                    log.w { "Skipping invalid SkyStream plugin list $listUrl: ${error.message}" }
+                }
             }
         }
 
@@ -616,7 +632,10 @@ actual object PluginRepository {
             val branch = first.third[2]
             val wantedPackages = requests.map { it.second }.toSet()
             val apiUrl = "https://api.github.com/repos/$owner/$repository/git/trees/$branch?recursive=1"
-            val treePayload = httpGetText(apiUrl)
+            val treePayload = runCatching { httpGetText(apiUrl) }.getOrElse { error ->
+                log.w { "Could not inspect SkyStream source tree $repositoryKey: ${error.message}" }
+                return@forEach
+            }
             val treeRoot = json.parseToJsonElement(treePayload) as? kotlinx.serialization.json.JsonObject
                 ?: return@forEach
             val entries = treeRoot["tree"] as? kotlinx.serialization.json.JsonArray ?: return@forEach
