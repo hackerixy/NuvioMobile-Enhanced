@@ -927,6 +927,11 @@ actual object PluginRepository {
                      Object.prototype.hasOwnProperty.call(headersOrOptions, "body"))) {
                     headers = __sky_normalize_headers(headersOrOptions.headers || {});
                     body = headersOrOptions.body;
+                } else if (typeof headersOrOptions === "string" && bodyArgument &&
+                    typeof bodyArgument === "object" && typeof bodyArgument !== "function") {
+                    // Some legacy plugins pass (url, body, headers) instead of (url, headers, body).
+                    body = headersOrOptions;
+                    headers = __sky_normalize_headers(bodyArgument);
                 } else {
                     headers = __sky_normalize_headers(headersOrOptions || {});
                 }
@@ -981,7 +986,15 @@ actual object PluginRepository {
                 return true;
             };
             globalThis.writePreference = globalThis.setPreference;
-            globalThis.solveCaptcha = async function() { return null; };
+            globalThis.solveCaptcha = async function(siteKey, url) {
+                throw new Error("Interactive CAPTCHA solving is not available in this SkyStream compatibility runtime");
+            };
+            globalThis.registerSettings = function(layout) {
+                globalThis.getSettings = typeof layout === "function"
+                    ? layout
+                    : function() { return Array.isArray(layout) ? layout : []; };
+                return true;
+            };
 
             // Dean Edwards P.A.C.K.E.R. decoder for obfuscated provider scripts.
             function __sky_unpack_literal(value) {
