@@ -107,7 +107,14 @@ internal fun PluginRuntimeResult.toStreamItem(
                 headerName.equals("Content-Length", ignoreCase = true)) null
             else headerName to headerValue
         }.toMap()
-    val requestHeaders = sanitizeHeaders(headers ?: proxyRequestHeaders)
+    val combinedRequestHeaders = headers.orEmpty().toMutableMap()
+    proxyRequestHeaders.orEmpty().forEach { (name, value) ->
+        combinedRequestHeaders.keys
+            .firstOrNull { it.equals(name, ignoreCase = true) }
+            ?.let(combinedRequestHeaders::remove)
+        combinedRequestHeaders[name] = value
+    }
+    val requestHeaders = sanitizeHeaders(combinedRequestHeaders)
     val responseHeaders = sanitizeHeaders(proxyResponseHeaders)
 
     return StreamItem(
