@@ -136,6 +136,7 @@ internal object PluginRuntime {
                         addModule(FetchBridge())
                         addModule(UrlBridge())
                         addModule(CryptoBridge())
+                        addModule(DomBridge())
                     }.registerAll(this)
                     evaluate<Any?>(JsBindings.staticPolyfillCode)
 
