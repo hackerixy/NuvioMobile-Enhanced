@@ -340,9 +340,19 @@ internal object PluginRuntime {
                     drmKey = item.stringOrNull("drmKey"),
                     licenseUrl = item.stringOrNull("licenseUrl"),
                     licenseHeaders = (item["licenseHeaders"] as? JsonObject)
-                        ?.mapNotNull { (key, value) -> value.jsonPrimitive.contentOrNull?.let { key to it } }
+                        ?.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }
                         ?.toMap()
                         ?.takeIf { it.isNotEmpty() },
+                    proxyRequestHeaders = ((item["behaviorHints"] as? JsonObject)
+                        ?.get("proxyHeaders") as? JsonObject)
+                        ?.get("request")?.let { it as? JsonObject }
+                        ?.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }
+                        ?.toMap()?.takeIf { it.isNotEmpty() },
+                    proxyResponseHeaders = ((item["behaviorHints"] as? JsonObject)
+                        ?.get("proxyHeaders") as? JsonObject)
+                        ?.get("response")?.let { it as? JsonObject }
+                        ?.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }
+                        ?.toMap()?.takeIf { it.isNotEmpty() },
                 )
             }.filter { it.url.isNotBlank() }
         }.getOrElse { emptyList() }
