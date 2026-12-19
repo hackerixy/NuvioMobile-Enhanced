@@ -769,7 +769,13 @@ actual object PluginRepository {
                         url: stream.url,
                         quality: stream.quality || null,
                         size: stream.size || null,
-                        type: stream.type || (stream.isM3U8 ? "m3u8" : null),
+                        language: stream.language || null,
+                        type: stream.type || (String(stream.url).indexOf("magnet:") === 0
+                            ? "torrent" : (stream.isM3U8 ? "m3u8" : null)),
+                        seeders: stream.seeders || null,
+                        peers: stream.peers || null,
+                        infoHash: stream.infoHash || ((String(stream.url).match(/btih:([^&]+)/i) || [])[1] || null),
+                        subtitles: Array.isArray(stream.subtitles) ? stream.subtitles : null,
                         headers: stream.headers || {}
                     };
                 });
