@@ -1466,11 +1466,14 @@ actual object PluginRepository {
                         });
                         if (subtitleTracks.length) {
                             stream.subtitles = subtitleTracks.map(function(subtitle) {
+                                var resolvedSubtitle = __sky_resolve_magic_url(
+                                    subtitle.url, __sky_merge_headers(stream.headers || {}, subtitle.headers || {})
+                                );
                                 return {
-                                    url: __sky_resolve_magic_url(subtitle.url, subtitle.headers || stream.headers || {}).url,
+                                    url: resolvedSubtitle.url,
                                     language: subtitle.language || subtitle.name || "und",
                                     name: subtitle.name || null,
-                                    headers: pageUrl ? { Referer: pageUrl } : {}
+                                    headers: resolvedSubtitle.headers
                                 };
                             });
                         }
