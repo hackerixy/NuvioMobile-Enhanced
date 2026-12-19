@@ -677,10 +677,17 @@ actual object PluginRepository {
                     ?: manifestObject["id"]?.jsonPrimitive?.contentOrNull
                     ?: continue
                 if (listedPackage !in wantedPackages) continue
+                val bundledPath = if (base.isEmpty()) {
+                    ".build/plugin.bundled.js"
+                } else {
+                    "$base/.build/plugin.bundled.js"
+                }
                 val sourcePath = if (base.isEmpty()) "plugin.js" else "$base/plugin.js"
-                val source = runCatching {
-                    httpGetText("https://raw.githubusercontent.com/$owner/$repository/$branch/$sourcePath")
-                }.getOrNull() ?: continue
+                val source = listOf(bundledPath, sourcePath).firstNotNullOfOrNull { candidate ->
+                    runCatching {
+                        httpGetText("https://raw.githubusercontent.com/$owner/$repository/$branch/$candidate")
+                    }.getOrNull()
+                } ?: continue
                 resolved[listedPackage] = source
             }
             log.i { "SkyStream source resolution $repositoryKey: ${resolved.keys.intersect(wantedPackages).size}/${wantedPackages.size} plugins" }
