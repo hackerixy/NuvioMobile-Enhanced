@@ -346,6 +346,7 @@ internal fun PlayerScreenRuntime.setPlaybackSpeedFromPicker(speed: Float) {
     if (partyBlocksControl()) return
     partyRateNudge = null
     playerController?.setPlaybackSpeed(speed)
+    saveRememberedSpeed(profileId, speed)
     publishPartyPlayback(rate = speed)
     showGestureMessage(formatPlaybackSpeedLabel(speed))
 }
@@ -357,6 +358,7 @@ internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
     val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
     partyRateNudge = null
     playerController?.setPlaybackSpeed(next)
+    saveRememberedSpeed(profileId, next)
     publishPartyPlayback(rate = next)
     showGestureMessage(formatPlaybackSpeedLabel(next))
     controlsVisible = true
