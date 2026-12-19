@@ -36,6 +36,7 @@ internal object SkyStreamUniverseManifest {
         val version: String?,
         val description: String?,
         val baseUrl: String?,
+        val domains: List<String>,
         val languages: List<String>,
         val categories: List<String>,
         val packageUrl: String,
@@ -83,6 +84,7 @@ internal object SkyStreamUniverseManifest {
                 version = entry.string("version") ?: entry.numberString("version"),
                 description = entry.string("description"),
                 baseUrl = entry.string("baseUrl"),
+                domains = entry.urlList("domains"),
                 languages = entry.stringList("languages"),
                 categories = entry.stringList("categories"),
                 packageUrl = resolveUrl(repository.manifestUrl, packageUrl),
@@ -127,6 +129,14 @@ internal object SkyStreamUniverseManifest {
         }
         return resolved
     }
+
+    private fun JsonObject.urlList(key: String): List<String> =
+        (this[key] as? JsonArray)?.mapNotNull { value ->
+            when (value) {
+                is JsonObject -> value.string("url")
+                else -> value.jsonPrimitive.contentOrNull
+            }
+        }?.filter { it.isNotBlank() } ?: emptyList()
 
     private fun JsonObject.string(key: String): String? =
         this[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
