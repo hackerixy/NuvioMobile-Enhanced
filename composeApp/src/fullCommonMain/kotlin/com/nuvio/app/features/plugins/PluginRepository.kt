@@ -682,11 +682,16 @@ actual object PluginRepository {
             globalThis.manifest = $manifestJson;
             globalThis.http_get = async function(url, headers) {
                 var response = await fetch(url, { method: "GET", headers: headers || {} });
+                var responseHeaders = {};
+                ["content-type", "location", "set-cookie", "content-length", "server", "date"].forEach(function(name) {
+                    var value = response.headers.get(name);
+                    if (value) responseHeaders[name] = value;
+                });
                 return {
                     body: await response.text(),
                     status: response.status,
                     statusCode: response.status,
-                    headers: { "content-type": response.headers.get("content-type") || "" }
+                    headers: responseHeaders
                 };
             };
             globalThis.http_post = async function(url, headers, body) {
