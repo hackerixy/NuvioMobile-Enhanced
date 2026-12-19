@@ -830,10 +830,17 @@ actual object PluginRepository {
 
             function __sky_response(response, body) {
                 var responseHeaders = {};
-                ["content-type", "location", "set-cookie", "content-length", "server", "date"].forEach(function(name) {
-                    var value = response.headers.get(name);
-                    if (value) responseHeaders[name] = name === "set-cookie" ? [value] : value;
-                });
+                if (response.headers && typeof response.headers.forEach === "function") {
+                    response.headers.forEach(function(value, name) {
+                        var key = String(name).toLowerCase();
+                        responseHeaders[key] = key === "set-cookie" ? [value] : value;
+                    });
+                } else {
+                    ["content-type", "location", "set-cookie", "content-length", "server", "date"].forEach(function(name) {
+                        var value = response.headers && response.headers.get(name);
+                        if (value) responseHeaders[name] = name === "set-cookie" ? [value] : value;
+                    });
+                }
                 return {
                     body: body,
                     status: response.status,
@@ -1188,26 +1195,43 @@ actual object PluginRepository {
                 var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
                     ? searchResponse.data : [];
                 if (!candidates.length) return [];
-                var normalizedTitle = String(title).toLowerCase().replace(/[^a-z0-9]+/g, "");
-                var item = candidates.find(function(candidate) {
-                    return String(candidate.title || "").toLowerCase().replace(/[^a-z0-9]+/g, "") === normalizedTitle;
-                }) || candidates[0];
+                function normalizeTitle(value) {
+                    return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+                }
+                var normalizedTitle = normalizeTitle(title);
+                var releaseDate = metadata.release_date || metadata.first_air_date || "";
+                var releaseYear = String(releaseDate).slice(0, 4);
+                var rankedCandidates = candidates.map(function(candidate) {
+                    var candidateTitle = normalizeTitle(candidate.title || candidate.name || candidate.originalTitle);
+                    var score = 0;
+                    if (candidateTitle === normalizedTitle) score = 100;
+                    else if (candidateTitle && normalizedTitle &&
+                        (candidateTitle.indexOf(normalizedTitle) !== -1 || normalizedTitle.indexOf(candidateTitle) !== -1)) score = 65;
+                    var candidateYear = String(candidate.year || candidate.releaseYear || candidate.release_date || "").slice(0, 4);
+                    if (releaseYear && candidateYear && candidateYear !== releaseYear) score -= 20;
+                    return { candidate: candidate, score: score };
+                }).sort(function(left, right) { return right.score - left.score; });
+                var item = rankedCandidates.length && rankedCandidates[0].score >= 45
+                    ? rankedCandidates[0].candidate : null;
+                if (!item || !item.url) return [];
                 var detailResponse = await __sky_invoke(globalThis.load, [item.url]);
                 var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
+                var selected = null;
                 var streamTargetUrl = detail && typeof detail.url === "string" && detail.url
                     ? detail.url : item.url;
-                if (kind === "tv" && !episodes.length) return [];
+                if (kind === "tv" && !episodes.length && !(detail && Array.isArray(detail.streams))) return [];
                 if (episodes.length) {
-                    var selected = kind === "tv"
-                        ? (episodes.find(function(entry) {
+                    selected = kind === "tv"
+                        ? episodes.find(function(entry) {
                             return Number(entry.season) === Number(season || 0) &&
                                 Number(entry.episode) === Number(episode || 0);
-                        }) || episodes[0])
+                        })
                         : (episodes.find(function(entry) {
                             return Number(entry.season) === 0 && Number(entry.episode) === 0;
                         }) || episodes[0]);
-                    if (selected && selected.url) streamTargetUrl = selected.url;
+                    if (!selected) return [];
+                    if (selected.url) streamTargetUrl = selected.url;
                 }
                 if (!streamTargetUrl) return [];
                 var inlineStreams = selected && Array.isArray(selected.streams) ? selected.streams :
