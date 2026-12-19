@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.addons.httpRequestRaw
+import no.synth.kmpzip.io.ByteArrayInputStream
 import no.synth.kmpzip.io.ByteArrayOutputStream
 import no.synth.kmpzip.zip.ZipInputStream
 import com.nuvio.app.features.profiles.NuvioProfile
@@ -738,7 +739,7 @@ actual object PluginRepository {
             "SkyStream archive is empty or exceeds the size limit"
         }
 
-        val zip = ZipInputStream(archive)
+        val zip = ZipInputStream(ByteArrayInputStream(archive))
         val extracted = mutableMapOf<String, ByteArray>()
         var totalInflated = 0
         var entryCount = 0
