@@ -118,6 +118,7 @@ internal fun PluginRuntimeResult.toStreamItem(
         addonName = addonName,
         addonId = addonId,
         streamType = normalizeStreamType(type),
+        drmLicenseUrl = licenseUrl,
         behaviorHints = if (requestHeaders.isEmpty()) {
             StreamBehaviorHints(clearKeys = clearKeys)
         } else {
