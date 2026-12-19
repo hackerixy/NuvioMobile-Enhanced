@@ -88,6 +88,9 @@ data class PluginRuntimeResult(
     val headers: Map<String, String>? = null,
     val subtitles: List<PluginSubtitleResult>? = null,
     val clearKeys: String? = null,
+    val drmKid: String? = null,
+    val drmKey: String? = null,
+    val licenseUrl: String? = null,
 )
 
 @Serializable
