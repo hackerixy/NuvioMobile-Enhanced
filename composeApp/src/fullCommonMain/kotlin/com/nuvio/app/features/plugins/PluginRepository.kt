@@ -1053,19 +1053,7 @@ actual object PluginRepository {
             globalThis.getAndUnpack = function(input) {
                 var source = String(input || "");
                 // Parameter names vary between packer builds (the final argument is often "r", not "d").
-                var packerIdentifier = "[A-Za-z_$][\\w$]*";
-                var pattern = new RegExp(
-                    "eval\\\\s*\\\\(\\\\s*function\\\\s*\\\\(\\\\s*" +
-                    packerIdentifier + "\\\\s*,\\\\s*" + packerIdentifier + "\\\\s*,\\\\s*" +
-                    packerIdentifier + "\\\\s*,\\\\s*" + packerIdentifier + "\\\\s*,\\\\s*" +
-                    packerIdentifier + "\\\\s*,\\\\s*" + packerIdentifier +
-                    "\\\\s*\\\\)\\\\s*\\\\{[\\\\s\\\\S]*?\\\\}\\\\s*\\\\(\\\\s*" +
-                    '("(?:\\\\\\\\.|[^"\\\\\\\\])*"|' + "'(?:\\\\\\\\.|[^'\\\\\\\\])*')" +
-                    "\\\\s*,\\\\s*(\\\\d+)\\\\s*,\\\\s*(\\\\d+)\\\\s*,\\\\s*" +
-                    '("(?:\\\\\\\\.|[^"\\\\\\\\])*"|' + "'(?:\\\\\\\\.|[^'\\\\\\\\])*')" +
-                    "\\\\.split\\\\(\\\\s*['\"]\\\\|['\"]\\\\s*\\\\)(?:\\\\s*,\\\\s*[^)]*)?\\\\s*\\\\)\\\\s*\\\\)",
-                    "g"
-                );
+                var pattern = /eval\s*\(\s*function\s*\(\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*\)\s*\{[\s\S]*?\}\s*\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\.split\(\s*['"]\|['"]\s*\)(?:\s*,\s*[^)]*)?\s*\)\s*\)/g;
                 function literal(token) { return __sky_unpack_literal(token.slice(1, -1)); }
                 var previous;
                 do {
