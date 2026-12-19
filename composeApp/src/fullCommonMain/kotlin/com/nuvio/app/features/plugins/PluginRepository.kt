@@ -893,6 +893,10 @@ actual object PluginRepository {
                 }).join("&");
             }
             globalThis.http_get = async function(url, headers, callback) {
+                if (typeof headers === "function") {
+                    callback = headers;
+                    headers = {};
+                }
                 var response = await fetch(url, {
                     method: "GET",
                     headers: __sky_normalize_headers(headers)
@@ -905,6 +909,11 @@ actual object PluginRepository {
                 var headers = {};
                 var body = bodyArgument;
                 var callback = typeof bodyArgument === "function" ? bodyArgument : callbackArgument;
+                if (typeof headersOrOptions === "function") {
+                    callback = headersOrOptions;
+                    headersOrOptions = {};
+                    body = bodyArgument;
+                }
                 if (headersOrOptions && typeof headersOrOptions === "object" &&
                     (Object.prototype.hasOwnProperty.call(headersOrOptions, "headers") ||
                      Object.prototype.hasOwnProperty.call(headersOrOptions, "body"))) {
@@ -964,6 +973,7 @@ actual object PluginRepository {
                 return true;
             };
             globalThis.writePreference = globalThis.setPreference;
+            globalThis.solveCaptcha = async function() { return null; };
             globalThis._dartAsyncCall = async function(method, args) {
                 args = args || {};
                 if (method === "get_preference" || method === "get_storage") {
@@ -1181,6 +1191,7 @@ actual object PluginRepository {
                                 })
                             : null,
                         clearKeys: stream.clearKeys ||
+                            (stream.drmKid && stream.drmKey ? { [stream.drmKid]: stream.drmKey } : null) ||
                             (stream.behaviorHints && stream.behaviorHints.clearKeys) || null,
                         headers: __sky_normalize_headers(stream.headers || {})
                     };
