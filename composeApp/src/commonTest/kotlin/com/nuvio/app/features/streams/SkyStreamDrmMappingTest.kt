@@ -29,7 +29,8 @@ class SkyStreamDrmMappingTest {
         val result = PluginRuntimeResult(
             title = "Test",
             url = "https://cdn.example.com/video.mpd",
-            clearKeys = "$kid:$key",
+            drmKid = kid,
+            drmKey = key,
             licenseUrl = "https://license.example.com/widevine",
             licenseHeaders = mapOf("Authorization" to "Bearer test"),
         )
