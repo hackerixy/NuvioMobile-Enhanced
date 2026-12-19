@@ -2,6 +2,7 @@ package com.nuvio.app.features.plugins.runtime
 
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.plugins.PluginRuntimeResult
+import com.nuvio.app.features.player.writeTemporaryHlsPlaylist
 import com.nuvio.app.features.plugins.PluginStorage
 import com.nuvio.app.features.plugins.runtime.crypto.CryptoBridge
 import com.nuvio.app.features.plugins.runtime.dom.DomBridge
@@ -278,11 +279,13 @@ internal object PluginRuntime {
             val array = json.parseToJsonElement(rawJson) as? JsonArray ?: return emptyList()
             array.mapNotNull { element ->
                 val item = element as? JsonObject ?: return@mapNotNull null
-                val url = when (val urlValue = item["url"]) {
+                val rawUrl = when (val urlValue = item["url"]) {
                     is JsonPrimitive -> urlValue.contentOrNull?.takeIf { it.isNotBlank() }
                     is JsonObject -> urlValue["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                     else -> null
                 } ?: return@mapNotNull null
+                val inlinePlaylist = item.stringOrNull("inlinePlaylist")
+                val url = inlinePlaylist?.let(::writeTemporaryHlsPlaylist) ?: rawUrl
 
                 val headers = (item["headers"] as? JsonObject)
                     ?.mapNotNull { (key, value) ->
