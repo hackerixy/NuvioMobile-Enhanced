@@ -1049,7 +1049,7 @@ actual object PluginRepository {
                         {
                             name: "PBKDF2",
                             salt: __sky_base64_bytes(salt),
-                            iterations: Number(iterations) || 1,
+                            iterations: Number(iterations) || 10000,
                             hash: "SHA-256"
                         },
                         passwordKey,
