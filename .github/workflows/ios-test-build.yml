@@ -152,3 +152,5 @@ jobs:
           path: build/ios-ipa/*.ipa
           if-no-files-found: error
           retention-days: 7
+
+# Rebuild iOS test IPA with updated player preferences.
