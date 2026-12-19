@@ -588,6 +588,7 @@ kotlin {
             }
         }
         commonMain.dependencies {
+            implementation(libs.kmp.zip)
             implementation("io.coil-kt.coil3:coil-compose:${libs.versions.coil.get()}") {
                 exclude(group = "org.jetbrains.skiko", module = "skiko")
             }
