@@ -1418,7 +1418,10 @@ actual object PluginRepository {
                             var filemoonHeaders = { Referer: "https://filemoon.sx" };
                             var filemoonStreams = await globalThis.M3u8Helper.getM3U8Qualities(fileMatch[1], filemoonHeaders);
                             return (filemoonStreams || []).map(function(link) {
-                                return makeStream(link.url, "https://filemoon.sx", link.name || "Filemoon", "m3u8");
+                                var stream = makeStream(link.url, "https://filemoon.sx", "Filemoon", "m3u8");
+                                stream.quality = link.name === "Auto" ? "Auto" :
+                                    (Number(link.quality) === 400 ? undefined : Number(link.quality));
+                                return stream;
                             });
                         }
                         if (/dood|doodstream/.test(host)) {
