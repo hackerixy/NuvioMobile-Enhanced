@@ -149,7 +149,8 @@ final class OrientationLockCoordinator {
                 }
         } else {
             if forceRotate {
-                UIDevice.current.setValue(preferredLandscapeOrientation.rawValue, forKey: "orientation")
+                let orientation: UIInterfaceOrientation = mask == .portrait ? .portrait : preferredLandscapeOrientation
+                UIDevice.current.setValue(orientation.rawValue, forKey: "orientation")
             } else if UIDevice.current.orientation.isPortrait {
                 UIDevice.current.setValue(UIInterfaceOrientation.portrait.rawValue, forKey: "orientation")
             }
