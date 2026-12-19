@@ -15,6 +15,8 @@ internal class HostFunctions(
     private val scraperSettingsJson: String,
     private val callArgsJson: String = "{}",
     private val onResult: (String) -> Unit,
+    private val onPreferenceGet: suspend (String) -> String? = { null },
+    private val onPreferenceSet: suspend (String, String) -> Unit = { _, _ -> },
 ) : HostModule {
     private val log = Logger.withTag("PluginRuntime")
 
@@ -49,6 +51,17 @@ internal class HostFunctions(
                 log.d { "Plugin:$scraperId ${args.joinToString(" ") { it?.toString() ?: "null" }}" }
                 null
             }
+        }
+
+        runtime.asyncFunction("__plugin_get_preference") { args: Array<Any?> ->
+            val key = args.getOrNull(0)?.toString().orEmpty()
+            if (key.isBlank()) null else onPreferenceGet(key)
+        }
+        runtime.asyncFunction("__plugin_set_preference") { args: Array<Any?> ->
+            val key = args.getOrNull(0)?.toString().orEmpty()
+            val value = args.getOrNull(1)?.toString().orEmpty()
+            if (key.isNotBlank()) onPreferenceSet(key, value)
+            null
         }
 
         runtime.function("__get_scraper_id") { scraperId }
