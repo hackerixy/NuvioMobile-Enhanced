@@ -904,10 +904,15 @@ actual object PluginRepository {
                     callback = headers;
                     headers = {};
                 }
-                var response = await fetch(url, {
-                    method: "GET",
-                    headers: __sky_normalize_headers(headers)
-                });
+                var options = headers && typeof headers === "object" &&
+                    (Object.prototype.hasOwnProperty.call(headers, "headers") ||
+                     Object.prototype.hasOwnProperty.call(headers, "followRedirects") ||
+                     Object.prototype.hasOwnProperty.call(headers, "redirect")) ? headers : null;
+                var requestHeaders = __sky_normalize_headers(options ? (options.headers || {}) : (headers || {}));
+                var fetchOptions = { method: "GET", headers: requestHeaders };
+                if (options && options.followRedirects === false) fetchOptions.redirect = "manual";
+                else if (options && options.redirect) fetchOptions.redirect = options.redirect;
+                var response = await fetch(url, fetchOptions);
                 var result = __sky_hybrid_response(__sky_response(response, await response.text()));
                 if (typeof callback === "function") callback(result);
                 return result;
@@ -915,6 +920,8 @@ actual object PluginRepository {
             globalThis.http_post = async function(url, headersOrOptions, bodyArgument, callbackArgument) {
                 var headers = {};
                 var body = bodyArgument;
+                var followRedirects = true;
+                var redirectMode = null;
                 var callback = typeof bodyArgument === "function" ? bodyArgument : callbackArgument;
                 if (typeof bodyArgument === "function") body = undefined;
                 if (typeof headersOrOptions === "function") {
@@ -927,6 +934,8 @@ actual object PluginRepository {
                      Object.prototype.hasOwnProperty.call(headersOrOptions, "body"))) {
                     headers = __sky_normalize_headers(headersOrOptions.headers || {});
                     body = headersOrOptions.body;
+                    followRedirects = headersOrOptions.followRedirects !== false;
+                    redirectMode = headersOrOptions.redirect || null;
                 } else if (typeof headersOrOptions === "string" && bodyArgument &&
                     typeof bodyArgument === "object" && typeof bodyArgument !== "function") {
                     // Some legacy plugins pass (url, body, headers) instead of (url, headers, body).
@@ -935,11 +944,14 @@ actual object PluginRepository {
                 } else {
                     headers = __sky_normalize_headers(headersOrOptions || {});
                 }
-                var response = await fetch(url, {
+                var fetchOptions = {
                     method: "POST",
                     headers: headers,
                     body: __sky_form_body(body, headers)
-                });
+                };
+                if (redirectMode) fetchOptions.redirect = redirectMode;
+                else if (!followRedirects) fetchOptions.redirect = "manual";
+                var response = await fetch(url, fetchOptions);
                 var result = __sky_hybrid_response(__sky_response(response, await response.text()));
                 if (typeof callback === "function") callback(result);
                 return result;
