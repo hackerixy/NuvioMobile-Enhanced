@@ -988,7 +988,7 @@ actual object PluginRepository {
                 return value.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, function(_, code) {
                     if (code.charAt(0) === "u") return String.fromCharCode(parseInt(code.slice(1), 16));
                     if (code.charAt(0) === "x") return String.fromCharCode(parseInt(code.slice(1), 16));
-                    return ({ n: "\\n", r: "\\r", t: "\\t", b: "\\b", f: "\\f", v: "\\v" })[code] || code;
+                    return ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v" })[code] || code;
                 });
             }
             function __sky_decode_packer(payload, radix, count, words) {
@@ -1011,7 +1011,7 @@ actual object PluginRepository {
             }
             globalThis.getAndUnpack = function(input) {
                 var source = String(input || "");
-                var pattern = /eval\\s*\\(\\s*function\\s*\\(p\\s*,\\s*a\\s*,\\s*c\\s*,\\s*k\\s*,\\s*e\\s*,\\s*d\\s*\\)\\s*\\{[\\s\\S]*?\\}\\s*\\(\\s*("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')\\.split\\(\\s*['"]\\|['"]\\s*\\)\\s*\\)\\s*\\)/g;
+                var pattern = /eval\s*\(\s*function\s*\(p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*d\s*\)\s*\{[\s\S]*?\}\s*\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\.split\(\s*['"]\|['"]\s*\)(?:\s*,\s*[^)]*)?\s*\)\s*\)/g;
                 function literal(token) { return __sky_unpack_literal(token.slice(1, -1)); }
                 var previous;
                 do {
