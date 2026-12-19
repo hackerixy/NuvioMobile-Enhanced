@@ -945,6 +945,11 @@ actual object PluginRepository {
                                 if (config.headers && typeof config.headers === "object") {
                                     headers = __sky_merge_headers(headers, config.headers);
                                 }
+                                var options = config.options || config;
+                                if (typeof options.referer === "string" && options.referer &&
+                                    !Object.keys(headers).some(function(key) { return key.toLowerCase() === "referer"; })) {
+                                    headers = __sky_merge_headers(headers, { Referer: options.referer });
+                                }
                             }
                         } catch (_) {}
                     }
