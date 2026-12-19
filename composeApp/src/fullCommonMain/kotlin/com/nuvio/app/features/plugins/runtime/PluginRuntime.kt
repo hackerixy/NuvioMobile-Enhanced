@@ -325,6 +325,9 @@ internal object PluginRuntime {
                     headers = headers,
                     subtitles = subtitles,
                     clearKeys = (item["clearKeys"] ?: (item["behaviorHints"] as? JsonObject)?.get("clearKeys")).toStreamClearKeys(),
+                    drmKid = item.stringOrNull("drmKid"),
+                    drmKey = item.stringOrNull("drmKey"),
+                    licenseUrl = item.stringOrNull("licenseUrl"),
                 )
             }.filter { it.url.isNotBlank() }
         }.getOrElse { emptyList() }
