@@ -96,6 +96,8 @@ internal fun PluginRuntimeResult.toStreamItem(
         size?.takeIf { it.isNotBlank() },
         language?.takeIf { it.isNotBlank() },
     )
+    val streamClearKeys = clearKeys?.takeIf { it.isNotBlank() }
+        ?: if (!drmKid.isNullOrBlank() && !drmKey.isNullOrBlank()) "$drmKid:$drmKey" else null
     val requestHeaders = headers
         .orEmpty()
         .mapNotNull { (key, value) ->
@@ -121,12 +123,12 @@ internal fun PluginRuntimeResult.toStreamItem(
         drmLicenseUrl = licenseUrl,
         drmLicenseHeaders = licenseHeaders.orEmpty(),
         behaviorHints = if (requestHeaders.isEmpty()) {
-            StreamBehaviorHints(clearKeys = clearKeys)
+            StreamBehaviorHints(clearKeys = streamClearKeys)
         } else {
             StreamBehaviorHints(
                 notWebReady = true,
                 proxyHeaders = StreamProxyHeaders(request = requestHeaders),
-                clearKeys = clearKeys,
+                clearKeys = streamClearKeys,
             )
         },
         externalSubtitles = subtitles?.map {
