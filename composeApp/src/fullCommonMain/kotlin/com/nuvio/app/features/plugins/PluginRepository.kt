@@ -1420,7 +1420,8 @@ actual object PluginRepository {
                             var fileMatch = /file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/i.exec(body);
                             if (!fileMatch) return [];
                             var filemoonHeaders = { Referer: "https://filemoon.sx" };
-                            var filemoonStreams = await globalThis.M3u8Helper.getM3U8Qualities(fileMatch[1], filemoonHeaders);
+                            var filemoonUrl = new URL(fileMatch[1], pageUrl).toString();
+                            var filemoonStreams = await globalThis.M3u8Helper.getM3U8Qualities(filemoonUrl, filemoonHeaders);
                             return (filemoonStreams || []).map(function(link) {
                                 var stream = makeStream(link.url, "https://filemoon.sx", "Filemoon", "m3u8");
                                 stream.quality = link.name === "Auto" ? "Auto" :
