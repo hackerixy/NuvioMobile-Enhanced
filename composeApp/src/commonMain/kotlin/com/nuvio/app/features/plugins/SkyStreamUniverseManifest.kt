@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -37,6 +38,7 @@ internal object SkyStreamUniverseManifest {
         val description: String?,
         val baseUrl: String?,
         val domains: List<String>,
+        val hasSettings: Boolean,
         val languages: List<String>,
         val categories: List<String>,
         val packageUrl: String,
@@ -85,6 +87,7 @@ internal object SkyStreamUniverseManifest {
                 description = entry.string("description"),
                 baseUrl = entry.string("baseUrl"),
                 domains = entry.urlList("domains"),
+                hasSettings = entry["hasSettings"]?.jsonPrimitive?.booleanOrNull ?: false,
                 languages = entry.stringList("languages"),
                 categories = entry.stringList("categories"),
                 packageUrl = resolveUrl(repository.manifestUrl, packageUrl),
