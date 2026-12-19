@@ -927,8 +927,17 @@ actual object PluginRepository {
                 var fetchOptions = { method: "GET", headers: requestHeaders };
                 if (options && options.followRedirects === false) fetchOptions.redirect = "manual";
                 else if (options && options.redirect) fetchOptions.redirect = options.redirect;
-                var response = await fetch(url, fetchOptions);
-                var result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                var result;
+                try {
+                    var response = await fetch(url, fetchOptions);
+                    result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                } catch (error) {
+                    var message = String(error && error.message || error);
+                    result = __sky_hybrid_response({
+                        body: message, status: 500, statusCode: 500, code: 500,
+                        ok: false, headers: {}, url: String(url), finalUrl: String(url)
+                    });
+                }
                 if (typeof callback === "function") callback(result);
                 return result;
             };
@@ -966,8 +975,17 @@ actual object PluginRepository {
                 };
                 if (redirectMode) fetchOptions.redirect = redirectMode;
                 else if (!followRedirects) fetchOptions.redirect = "manual";
-                var response = await fetch(url, fetchOptions);
-                var result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                var result;
+                try {
+                    var response = await fetch(url, fetchOptions);
+                    result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                } catch (error) {
+                    var message = String(error && error.message || error);
+                    result = __sky_hybrid_response({
+                        body: message, status: 500, statusCode: 500, code: 500,
+                        ok: false, headers: {}, url: String(url), finalUrl: String(url)
+                    });
+                }
                 if (typeof callback === "function") callback(result);
                 return result;
             };
@@ -989,7 +1007,11 @@ actual object PluginRepository {
                             finalUrl: result.finalUrl
                         };
                     } catch (error) {
-                        return { body: "", status: 0, statusCode: 0, code: 0, ok: false, headers: {}, url: "", finalUrl: "" };
+                        var message = String(error && error.message || error);
+                        return {
+                            body: message, status: 500, statusCode: 500, code: 500,
+                            ok: false, headers: {}, url: String(request.url || ""), finalUrl: String(request.url || "")
+                        };
                     }
                 }));
             };
