@@ -54,7 +54,8 @@ internal object SkyStreamUniverseManifest {
     )
 
     fun parseRepository(payload: String, manifestUrl: String): Repository {
-        require(manifestUrl.startsWith("https://", ignoreCase = true)) {
+        val canonicalManifestUrl = canonicalizeGitHubUrl(manifestUrl)
+        require(canonicalManifestUrl.startsWith("https://", ignoreCase = true)) {
             "SkyStream repositories must use HTTPS"
         }
         val root = json.parseToJsonElement(payload).jsonObject
@@ -68,9 +69,9 @@ internal object SkyStreamUniverseManifest {
             id = root.string("id") ?: root.string("packageName"),
             name = name,
             description = root.string("description"),
-            manifestUrl = manifestUrl,
-            pluginLists = pluginLists.map { resolveUrl(manifestUrl, it) }.distinct(),
-            includedRepositories = repos.map { resolveUrl(manifestUrl, it) }.distinct(),
+            manifestUrl = canonicalManifestUrl,
+            pluginLists = pluginLists.map { resolveUrl(canonicalManifestUrl, it) }.distinct(),
+            includedRepositories = repos.map { resolveUrl(canonicalManifestUrl, it) }.distinct(),
         )
     }
 
