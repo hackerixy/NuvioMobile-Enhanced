@@ -1075,18 +1075,18 @@ actual object PluginRepository {
             globalThis.getAndUnpack = function(input) {
                 var source = String(input || "");
                 function skipWhitespace(value, index) {
-                    while (index < value.length && /\\s/.test(value.charAt(index))) index++;
+                    while (index < value.length && /\s/.test(value.charAt(index))) index++;
                     return index;
                 }
                 function matchingDelimiter(value, start, opening, closing) {
                     var depth = 0, quote = null, escaped = false, lineComment = false, blockComment = false;
                     for (var i = start; i < value.length; i++) {
                         var ch = value.charAt(i), nextChar = value.charAt(i + 1);
-                        if (lineComment) { if (ch === "\\n" || ch === "\\r") lineComment = false; continue; }
+                        if (lineComment) { if (ch === "\n" || ch === "\r") lineComment = false; continue; }
                         if (blockComment) { if (ch === "*" && nextChar === "/") { blockComment = false; i++; } continue; }
                         if (quote) {
                             if (escaped) escaped = false;
-                            else if (ch === "\\\\") escaped = true;
+                            else if (ch === "\\") escaped = true;
                             else if (ch === quote) quote = null;
                             continue;
                         }
