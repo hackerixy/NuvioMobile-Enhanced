@@ -1193,6 +1193,74 @@ actual object PluginRepository {
                 getLanguage: function() { return "en"; },
                 getRegion: function() { return "US"; }
             };
+            // SkyStream's extractor package exposes M3u8Helper. Keep the same API available
+            // to plugins that do not bundle that helper, including the audio-group safeguards.
+            if (!globalThis.M3u8Helper) {
+                globalThis.M3u8Helper = {
+                    getM3U8Qualities: async function(masterUrl, headers) {
+                        try {
+                            var response = await globalThis.http_get(masterUrl, headers || {});
+                            var body = response && response.body || "";
+                            if (!response || response.status !== 200 || body.indexOf("#EXTM3U") === -1) return [];
+                            var lines = body.split(/\\r?\\n/).map(function(line) { return line.trim(); });
+                            function attributes(line) {
+                                var result = {};
+                                var source = line.slice(line.indexOf(":") + 1);
+                                var pattern = /([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)/g;
+                                var match;
+                                while ((match = pattern.exec(source)) !== null) {
+                                    result[match[1]] = match[2].replace(/^\"(.*)\"$/, "$1");
+                                }
+                                return result;
+                            }
+                            function makeLink(url, name, quality) {
+                                return { name: name, source: "M3u8Helper", url: url, quality: quality,
+                                    type: "m3u8", headers: headers || {} };
+                            }
+                            if (!lines.some(function(line) { return line.indexOf("#EXT-X-STREAM-INF") === 0; })) {
+                                return [makeLink(masterUrl, "M3U8", 400)];
+                            }
+                            var separateAudio = {};
+                            lines.forEach(function(line) {
+                                if (line.indexOf("#EXT-X-MEDIA:") !== 0) return;
+                                var media = attributes(line);
+                                if (media.TYPE === "AUDIO" && media["GROUP-ID"] && media.URI) {
+                                    separateAudio[media["GROUP-ID"]] = true;
+                                }
+                            });
+                            var variants = [];
+                            var pending = null;
+                            lines.forEach(function(line) {
+                                if (line.indexOf("#EXT-X-STREAM-INF") === 0) {
+                                    pending = attributes(line);
+                                } else if (pending && line && line.charAt(0) !== "#") {
+                                    var resolution = /^\\d+x(\\d+)$/.exec(pending.RESOLUTION || "");
+                                    var height = resolution ? parseInt(resolution[1], 10) :
+                                        (/4k/i.test(pending.NAME || "") ? 2160 : parseInt(String(pending.NAME || "").replace(/p/i, ""), 10));
+                                    if (!isFinite(height) || height <= 0) height = 400;
+                                    variants.push({ url: new URL(line, masterUrl).toString(), quality: height,
+                                        bandwidth: parseInt(pending.BANDWIDTH || "0", 10) || 0,
+                                        audioGroup: pending.AUDIO });
+                                    pending = null;
+                                }
+                            });
+                            var best = {};
+                            variants.forEach(function(variant) {
+                                if (variant.audioGroup && separateAudio[variant.audioGroup]) return;
+                                var key = String(variant.quality);
+                                if (!best[key] || variant.bandwidth > best[key].bandwidth) best[key] = variant;
+                            });
+                            var split = Object.keys(best).map(function(key) { return best[key]; })
+                                .sort(function(a, b) { return b.quality - a.quality; })
+                                .map(function(variant) { return makeLink(variant.url, "M3U8", variant.quality); });
+                            return [makeLink(masterUrl, "Auto", 400)].concat(split);
+                        } catch (error) {
+                            try { console.error("[M3u8Helper] getM3U8Qualities failed:", error); } catch (ignored) {}
+                            return [];
+                        }
+                    }
+                };
+            }
             // Generic fallback for extractor links when a bundled provider does not
             // ship a host-specific skystream-extractors implementation.
             if (typeof globalThis.loadExtractor !== "function") {
@@ -1347,7 +1415,11 @@ actual object PluginRepository {
                             if (body.indexOf("p,a,c,k,e,d") !== -1) body = globalThis.getAndUnpack(body);
                             var fileMatch = /file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/i.exec(body);
                             if (!fileMatch) return [];
-                            return [makeStream(fileMatch[1], "https://filemoon.sx", "Filemoon", "m3u8")];
+                            var filemoonHeaders = { Referer: "https://filemoon.sx" };
+                            var filemoonStreams = await globalThis.M3u8Helper.getM3U8Qualities(fileMatch[1], filemoonHeaders);
+                            return (filemoonStreams || []).map(function(link) {
+                                return makeStream(link.url, "https://filemoon.sx", link.name || "Filemoon", "m3u8");
+                            });
                         }
                         if (/dood|doodstream/.test(host)) {
                             response = await http_get(pageUrl, requestHeaders);
