@@ -1361,7 +1361,7 @@ actual object PluginRepository {
                                 .map(function(subtitle) {
                                     return {
                                         url: subtitle.url,
-                                        language: subtitle.language || subtitle.lang || subtitle.label || "und",
+                                        language: subtitle.language || subtitle.lang || subtitle.label || subtitle.name || "und",
                                         name: subtitle.name || subtitle.label || null,
                                         headers: __sky_normalize_headers(subtitle.headers || stream.headers || {})
                                     };
