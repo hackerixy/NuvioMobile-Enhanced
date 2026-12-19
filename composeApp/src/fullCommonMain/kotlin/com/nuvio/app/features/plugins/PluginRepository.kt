@@ -646,7 +646,8 @@ actual object PluginRepository {
             put("packageName", plugin.packageName)
             put("name", plugin.name)
         }.toString()
-        return source + "\n" + """
+        val pluginNameJson = kotlinx.serialization.json.JsonPrimitive(plugin.name).toString()
+        return """
             globalThis.manifest = $manifestJson;
             globalThis.http_get = async function(url, headers) {
                 var response = await fetch(url, { method: "GET", headers: headers || {} });
@@ -658,6 +659,7 @@ actual object PluginRepository {
                     catch (error) { return { body: "", headers: {} }; }
                 }));
             };
+            $source
             globalThis.getStreams = async function(tmdbId, mediaType, season, episode) {
                 var key = __get_tmdb_api_key();
                 var kind = String(mediaType || "movie").toLowerCase() === "tv" ? "tv" : "movie";
@@ -698,7 +700,7 @@ actual object PluginRepository {
                     return {
                         title: title,
                         name: stream.name || stream.source || "SkyStream",
-                        provider: $pluginName,
+                        provider: $pluginNameJson,
                         url: stream.url,
                         quality: stream.quality || null,
                         size: stream.size || null,
@@ -707,7 +709,7 @@ actual object PluginRepository {
                     };
                 });
             };
-        """.trimIndent().replace("$pluginName", plugin.name)
+        """.trimIndent()
     }
 
     private fun PluginManifestScraper.isSupportedOnCurrentPlatform(): Boolean {
