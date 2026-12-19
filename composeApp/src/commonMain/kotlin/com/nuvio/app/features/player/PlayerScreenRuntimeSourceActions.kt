@@ -521,19 +521,7 @@ internal fun PlayerScreenRuntime.switchToSource(
     activeStreamFilename = streamPlaybackFilename(stream, url)
     activeProviderName = stream.addonName
     activeProviderAddonId = stream.addonId
-    val streamDrm = stream.drmLicenseUrl
-        ?.takeIf { it.isNotBlank() }
-        ?.let {
-            PlaybackDrm(
-                scheme = PlaybackDrmScheme.Widevine,
-                licenseUrl = it,
-                licenseHeaders = stream.drmLicenseHeaders,
-            )
-        }
-        ?: stream.behaviorHints.clearKeys
-            ?.takeIf { it.isNotBlank() }
-            ?.let { parseKodiDrm("clearkey", it) }
-    PlaybackDrmRegistry.register(url, streamDrm)
+    registerPluginStreamDrm(stream, url)
     activeStream = stream
     currentStreamBingeGroup = stream.behaviorHints.bingeGroup
     activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, url)
@@ -857,6 +845,23 @@ private fun PlayerScreenRuntime.resolveEpisodeResume(epVideoId: String, episode:
     return EpisodeResume(positionMs = epResumePositionMs, fraction = epResumeFraction)
 }
 
+private fun registerPluginStreamDrm(stream: StreamItem, url: String?) {
+    val playbackUrl = url?.takeIf { it.isNotBlank() } ?: return
+    val drm = stream.drmLicenseUrl
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+            PlaybackDrm(
+                scheme = PlaybackDrmScheme.Widevine,
+                licenseUrl = it,
+                licenseHeaders = stream.drmLicenseHeaders,
+            )
+        }
+        ?: stream.behaviorHints.clearKeys
+            ?.takeIf { it.isNotBlank() }
+            ?.let { parseKodiDrm("clearkey", it) }
+    PlaybackDrmRegistry.register(playbackUrl, drm)
+}
+
 private fun PlayerScreenRuntime.applyEpisodeStreamMetadata(
     stream: StreamItem,
     episode: MetaVideo,
@@ -869,6 +874,7 @@ private fun PlayerScreenRuntime.applyEpisodeStreamMetadata(
     activeStreamFilename = streamPlaybackFilename(stream, stream.playableDirectUrl.orEmpty())
     activeProviderName = stream.addonName
     activeProviderAddonId = stream.addonId
+    registerPluginStreamDrm(stream, stream.playableDirectUrl)
     activeStream = stream
     currentStreamBingeGroup = stream.behaviorHints.bingeGroup
     currentStreamFilename = stream.behaviorHints.filename
