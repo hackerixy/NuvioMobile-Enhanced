@@ -1020,7 +1020,18 @@ actual object PluginRepository {
                         seeders: stream.seeders || null,
                         peers: stream.peers || null,
                         infoHash: stream.infoHash || ((String(stream.url).match(/btih:([^&]+)/i) || [])[1] || null),
-                        subtitles: Array.isArray(stream.subtitles) ? stream.subtitles : null,
+                        subtitles: Array.isArray(stream.subtitles)
+                            ? stream.subtitles.filter(function(subtitle) { return subtitle && subtitle.url; })
+                                .map(function(subtitle) {
+                                    return {
+                                        url: subtitle.url,
+                                        language: subtitle.language || subtitle.lang || subtitle.label || "und",
+                                        name: subtitle.name || subtitle.label || null,
+                                        headers: subtitle.headers || stream.headers || {}
+                                    };
+                                })
+                            : null,
+                        clearKeys: stream.clearKeys || null,
                         headers: stream.headers || {}
                     };
                 });
