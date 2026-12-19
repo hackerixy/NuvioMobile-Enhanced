@@ -1202,14 +1202,14 @@ actual object PluginRepository {
                             var response = await globalThis.http_get(masterUrl, headers || {});
                             var body = response && response.body || "";
                             if (!response || response.status !== 200 || body.indexOf("#EXTM3U") === -1) return [];
-                            var lines = body.split(/\\r?\\n/).map(function(line) { return line.trim(); });
+                            var lines = body.split(/\r?\n/).map(function(line) { return line.trim(); });
                             function attributes(line) {
                                 var result = {};
                                 var source = line.slice(line.indexOf(":") + 1);
-                                var pattern = /([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)/g;
+                                var pattern = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g;
                                 var match;
                                 while ((match = pattern.exec(source)) !== null) {
-                                    result[match[1]] = match[2].replace(/^\"(.*)\"$/, "$1");
+                                    result[match[1]] = match[2].replace(/^"(.*)"$/, "$1");
                                 }
                                 return result;
                             }
@@ -1234,7 +1234,7 @@ actual object PluginRepository {
                                 if (line.indexOf("#EXT-X-STREAM-INF") === 0) {
                                     pending = attributes(line);
                                 } else if (pending && line && line.charAt(0) !== "#") {
-                                    var resolution = /^\\d+x(\\d+)$/.exec(pending.RESOLUTION || "");
+                                    var resolution = /^\d+x(\d+)$/.exec(pending.RESOLUTION || "");
                                     var height = resolution ? parseInt(resolution[1], 10) :
                                         (/4k/i.test(pending.NAME || "") ? 2160 : parseInt(String(pending.NAME || "").replace(/p/i, ""), 10));
                                     if (!isFinite(height) || height <= 0) height = 400;
