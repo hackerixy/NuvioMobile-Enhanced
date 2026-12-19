@@ -559,7 +559,11 @@ actual object PluginRepository {
                 runCatching {
                     SkyStreamUniverseManifest.parsePluginList(listPayload, repository)
                 }.onSuccess { plugins ->
-                    plugins.forEach { plugin -> discovered.putIfAbsent(plugin.packageName, plugin) }
+                    plugins.forEach { plugin ->
+                        if (!discovered.containsKey(plugin.packageName)) {
+                            discovered[plugin.packageName] = plugin
+                        }
+                    }
                 }.onFailure { error ->
                     log.w { "Skipping invalid SkyStream plugin list $listUrl: ${error.message}" }
                 }
