@@ -268,6 +268,30 @@ fun PluginsSettingsPageContent(
                     }
                 },
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            NuvioPrimaryButton(
+                text = "Install SkyStream Universe",
+                enabled = !isAdding && sortedRepos.none {
+                    it.manifestUrl.contains("sky-universe", ignoreCase = true)
+                },
+                onClick = {
+                    isAdding = true
+                    message = null
+                    coroutineScope.launch {
+                        when (val result = PluginRepository.addRepository(
+                            "https://raw.githubusercontent.com/akashdh11/sky-universe/main/mega_repo.json",
+                        )) {
+                            is AddPluginRepositoryResult.Success -> {
+                                message = installedTemplate.replace("%1\\$s", result.repository.name)
+                            }
+                            is AddPluginRepositoryResult.Error -> {
+                                message = result.message
+                            }
+                        }
+                        isAdding = false
+                    }
+                },
+            )
             message?.let { text ->
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
