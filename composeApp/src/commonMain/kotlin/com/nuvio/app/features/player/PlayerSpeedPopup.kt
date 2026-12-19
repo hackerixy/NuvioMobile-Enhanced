@@ -10,6 +10,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +46,19 @@ internal fun PlayerSpeedPopup(
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
+    var custom by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf(currentSpeed.toString()) }
+    val parsed = input.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.1f..4f }
+    if (custom) {
+        AlertDialog(
+            onDismissRequest = { custom = false },
+            title = { Text("Custom playback speed") },
+            text = { OutlinedTextField(value = input, onValueChange = { input = it }, label = { Text("Speed (0.1–4.0)") }, singleLine = true) },
+            confirmButton = { TextButton(enabled = parsed != null, onClick = { parsed?.let(onSpeedSelected); custom = false }) { Text("Apply") } },
+            dismissButton = { TextButton(onClick = { custom = false }) { Text("Cancel") } },
+        )
+        return
+    }
     val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val positionProvider = remember(gapPx) { AboveAnchorPositionProvider(gapPx) }
     val accent = MaterialTheme.nuvio.colors.accent
@@ -64,6 +83,7 @@ internal fun PlayerSpeedPopup(
                 .padding(vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Text("Custom", color = Color.White, modifier = Modifier.clickable { input = currentSpeed.toString(); custom = true }.padding(6.dp))
             PlayerPlaybackSpeedOptions.asReversed().forEach { speed ->
                 val selected = abs(currentSpeed - speed) < 0.01f
                 Text(
