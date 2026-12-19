@@ -16,7 +16,7 @@ internal class HostFunctions(
     private val callArgsJson: String = "{}",
     private val onResult: (String) -> Unit,
     private val onPreferenceGet: suspend (String) -> String? = { null },
-    private val onPreferenceSet: suspend (String, String) -> Unit = { _, _ -> },
+    private val onPreferenceSet: (String, String) -> Unit = { _, _ -> },
 ) : HostModule {
     private val log = Logger.withTag("PluginRuntime")
 
@@ -57,7 +57,7 @@ internal class HostFunctions(
             val key = args.getOrNull(0)?.toString().orEmpty()
             if (key.isBlank()) null else onPreferenceGet(key)
         }
-        runtime.asyncFunction("__plugin_set_preference") { args: Array<Any?> ->
+        runtime.function("__plugin_set_preference") { args: Array<Any?> ->
             val key = args.getOrNull(0)?.toString().orEmpty()
             val value = args.getOrNull(1)?.toString().orEmpty()
             if (key.isNotBlank()) onPreferenceSet(key, value)
