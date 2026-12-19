@@ -1177,13 +1177,25 @@ actual object PluginRepository {
                     if (!/^https?:\/\//i.test(startUrl) && !/^magnet:/i.test(startUrl)) return [];
                     var visited = {};
                     var mediaPattern = /\.(?:m3u8|mp4|mpd|mkv)(?:[?#]|$)/i;
+                    var subtitleTracks = [];
                     function makeStream(url, pageUrl, label) {
-                        return new StreamResult({
+                        var stream = new StreamResult({
                             url: url,
-                            source: label || "SkyStream extractor",
-                            quality: "Auto",
+                            source: label || undefined,
+                            quality: undefined,
                             headers: pageUrl ? { Referer: pageUrl } : {}
                         });
+                        if (subtitleTracks.length) {
+                            stream.subtitles = subtitleTracks.map(function(subtitle) {
+                                return {
+                                    url: subtitle.url,
+                                    language: subtitle.language || subtitle.name || "und",
+                                    name: subtitle.name || null,
+                                    headers: pageUrl ? { Referer: pageUrl } : {}
+                                };
+                            });
+                        }
+                        return stream;
                     }
                     async function resolvePage(pageUrl, parentUrl, depth) {
                         if (!pageUrl || visited[pageUrl] || depth > 2) return [];
@@ -1216,6 +1228,19 @@ actual object PluginRepository {
                                 $("video[src], source[src], source[data-src], video source[src]").each(function() {
                                     var node = $(this);
                                     addCandidate(node.attr("src") || node.attr("data-src"));
+                                });
+                                $("track[src][kind='subtitles'], track[src][kind='captions']").each(function() {
+                                    var node = $(this);
+                                    var subtitleUrl = node.attr("src");
+                                    if (!subtitleUrl) return;
+                                    try { subtitleUrl = new URL(subtitleUrl, pageUrl).href; } catch (error) {}
+                                    if (!subtitleTracks.some(function(existing) { return existing.url === subtitleUrl; })) {
+                                        subtitleTracks.push({
+                                            url: subtitleUrl,
+                                            language: node.attr("srclang") || node.attr("label") || "und",
+                                            name: node.attr("label") || node.attr("srclang") || null
+                                        });
+                                    }
                                 });
                             } catch (error) {}
                             var expression = /(?:file|src|source|url)\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4|mpd|mkv)(?:\?[^"']*)?)["']/ig;
