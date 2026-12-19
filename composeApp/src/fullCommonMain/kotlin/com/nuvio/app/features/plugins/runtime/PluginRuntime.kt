@@ -324,7 +324,15 @@ internal object PluginRuntime {
                     infoHash = item.stringOrNull("infoHash"),
                     headers = headers,
                     subtitles = subtitles,
-                    clearKeys = (item["clearKeys"] ?: (item["behaviorHints"] as? JsonObject)?.get("clearKeys")).toStreamClearKeys(),
+                    clearKeys = (
+                        item["clearKeys"]
+                            ?: (item["behaviorHints"] as? JsonObject)?.get("clearKeys")
+                            ?: item.stringOrNull("drmKid")?.let { kid ->
+                                item.stringOrNull("drmKey")?.let { key ->
+                                    JsonObject(mapOf(kid to JsonPrimitive(key)))
+                                }
+                            }
+                    ).toStreamClearKeys(),
                     drmKid = item.stringOrNull("drmKid"),
                     drmKey = item.stringOrNull("drmKey"),
                     licenseUrl = item.stringOrNull("licenseUrl"),
