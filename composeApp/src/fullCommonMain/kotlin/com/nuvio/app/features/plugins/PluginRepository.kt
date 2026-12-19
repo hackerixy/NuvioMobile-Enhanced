@@ -748,7 +748,7 @@ actual object PluginRepository {
             require(entryCount <= MAX_SKYSTREAM_ARCHIVE_ENTRIES) {
                 "SkyStream archive contains too many entries"
             }
-            val normalizedName = entry.name.replace('\\\\', '/').trimStart('/')
+            val normalizedName = entry.name.replace('\\', '/').trimStart('/')
             require(normalizedName.isNotBlank() && normalizedName.split('/').none { it == ".." }) {
                 "SkyStream archive contains an unsafe path"
             }
