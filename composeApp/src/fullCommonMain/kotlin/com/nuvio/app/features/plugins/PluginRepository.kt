@@ -589,7 +589,7 @@ actual object PluginRepository {
                     supportedTypes = categories,
                     enabled = previous?.enabled ?: true,
                     manifestEnabled = true,
-                    hasSettings = false,
+                    hasSettings = plugin.hasSettings,
                     contentLanguage = plugin.languages,
                     code = code,
                 )
@@ -716,7 +716,15 @@ actual object PluginRepository {
                     catch (error) { return { body: "", status: 0, statusCode: 0, headers: {} }; }
                 }));
             };
+            globalThis.readPreference = async function(key) {
+                return Object.prototype.hasOwnProperty.call(SCRAPER_SETTINGS, key)
+                    ? SCRAPER_SETTINGS[key] : null;
+            };
+            globalThis.getPreference = globalThis.readPreference;
             $source
+            if (typeof globalThis.getSettings === "function") {
+                globalThis.onSettings = globalThis.getSettings;
+            }
             globalThis.getStreams = async function(tmdbId, mediaType, season, episode) {
                 var key = __get_tmdb_api_key();
                 var kind = String(mediaType || "movie").toLowerCase() === "tv" ? "tv" : "movie";
