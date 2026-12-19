@@ -71,7 +71,7 @@ internal fun StyledSubtitleOverlay(
         )
         val scale = (maxHeight / 360.dp).coerceAtMost(1f)
         val controlsLift = animatedControlsLiftState.value * scale
-        val bottomInset = (maxHeight * (0.0533f + style.bottomOffset.coerceIn(0, 200) / 1000f) + controlsLift)
+        val bottomInset = (maxHeight * (0.0533f + style.bottomOffset.coerceIn(0, 900) / 1000f) + controlsLift)
             .coerceAtMost(maxHeight * 0.45f)
         val topInset = maxHeight * TOP_SUBTITLE_INSET_FRACTION
         val sideInset = maxWidth * SIDE_SUBTITLE_INSET_FRACTION
