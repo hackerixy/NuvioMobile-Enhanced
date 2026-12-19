@@ -909,6 +909,7 @@ actual object PluginRepository {
                 var headers = {};
                 var body = bodyArgument;
                 var callback = typeof bodyArgument === "function" ? bodyArgument : callbackArgument;
+                if (typeof bodyArgument === "function") body = undefined;
                 if (typeof headersOrOptions === "function") {
                     callback = headersOrOptions;
                     headersOrOptions = {};
@@ -974,6 +975,47 @@ actual object PluginRepository {
             };
             globalThis.writePreference = globalThis.setPreference;
             globalThis.solveCaptcha = async function() { return null; };
+
+            // Dean Edwards P.A.C.K.E.R. decoder for obfuscated provider scripts.
+            function __sky_unpack_literal(value) {
+                return value.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, function(_, code) {
+                    if (code.charAt(0) === "u") return String.fromCharCode(parseInt(code.slice(1), 16));
+                    if (code.charAt(0) === "x") return String.fromCharCode(parseInt(code.slice(1), 16));
+                    return ({ n: "\\n", r: "\\r", t: "\\t", b: "\\b", f: "\\f", v: "\\v" })[code] || code;
+                });
+            }
+            function __sky_decode_packer(payload, radix, count, words) {
+                var alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+                var base = Number(radix);
+                var total = Number(count);
+                if (base < 2 || base > 62 || total < 0 || !Number.isFinite(base) || !Number.isFinite(total)) {
+                    throw new Error("Invalid P.A.C.K.E.R. header");
+                }
+                function encode(number) {
+                    if (number < base) return alphabet.charAt(number);
+                    return encode(Math.floor(number / base)) + alphabet.charAt(number % base);
+                }
+                var dictionary = String(words || "").split("|");
+                for (var index = total - 1; index >= 0; index--) {
+                    var token = encode(index);
+                    if (dictionary[index]) payload = payload.replace(new RegExp("\\b" + token + "\\b", "g"), dictionary[index]);
+                }
+                return payload;
+            }
+            globalThis.getAndUnpack = function(input) {
+                var source = String(input || "");
+                var pattern = /eval\\s*\\(\\s*function\\s*\\(p\\s*,\\s*a\\s*,\\s*c\\s*,\\s*k\\s*,\\s*e\\s*,\\s*d\\s*\\)\\s*\\{[\\s\\S]*?\\}\\s*\\(\\s*("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')\\.split\\(\\s*['"]\\|['"]\\s*\\)\\s*\\)\\s*\\)/g;
+                function literal(token) { return __sky_unpack_literal(token.slice(1, -1)); }
+                var previous;
+                do {
+                    previous = source;
+                    source = source.replace(pattern, function(match, payload, radix, count, dictionary) {
+                        return __sky_decode_packer(literal(payload), radix, count, literal(dictionary));
+                    });
+                } while (source !== previous);
+                return source;
+            };
+
             globalThis._dartAsyncCall = async function(method, args) {
                 args = args || {};
                 if (method === "get_preference" || method === "get_storage") {
@@ -1003,13 +1045,26 @@ actual object PluginRepository {
                         return {
                             text: node.text(),
                             attr: attribute ? (node.attr(attribute) || null) : null,
-                            innerHTML: node.html() || ""
+                            innerHTML: node.html() || "",
+                            html: node.html() || ""
                         };
                     }).get();
                 } catch (error) {
                     return [];
                 }
             };
+            function __sky_invoke(fn, args) {
+                return new Promise(function(resolve, reject) {
+                    var settled = false;
+                    function finish(value) { if (!settled) { settled = true; resolve(value); } }
+                    function fail(error) { if (!settled) { settled = true; reject(error); } }
+                    try {
+                        var result = fn.apply(globalThis, args.concat([finish]));
+                        if (result && typeof result.then === "function") result.then(finish, fail);
+                        else if (result !== undefined) finish(result);
+                    } catch (error) { fail(error); }
+                });
+            }
             globalThis.nativeMd5 = function(value) {
                 return CryptoJS.MD5(String(value)).toString(CryptoJS.enc.Hex);
             };
@@ -1129,10 +1184,7 @@ actual object PluginRepository {
                 var metadata = await metadataResponse.json();
                 var title = metadata.title || metadata.name;
                 if (!title) return [];
-                var searchResponse = await new Promise(function(resolve) {
-                    // SkyStream's provider engine invokes search(query, callback).
-                    globalThis.search(title, resolve);
-                });
+                var searchResponse = await __sky_invoke(globalThis.search, [title]);
                 var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
                     ? searchResponse.data : [];
                 if (!candidates.length) return [];
@@ -1140,9 +1192,7 @@ actual object PluginRepository {
                 var item = candidates.find(function(candidate) {
                     return String(candidate.title || "").toLowerCase().replace(/[^a-z0-9]+/g, "") === normalizedTitle;
                 }) || candidates[0];
-                var detailResponse = await new Promise(function(resolve) {
-                    globalThis.load(item.url, resolve);
-                });
+                var detailResponse = await __sky_invoke(globalThis.load, [item.url]);
                 var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
                 var streamTargetUrl = detail && typeof detail.url === "string" && detail.url
@@ -1160,9 +1210,11 @@ actual object PluginRepository {
                     if (selected && selected.url) streamTargetUrl = selected.url;
                 }
                 if (!streamTargetUrl) return [];
-                var streamsResponse = await new Promise(function(resolve) {
-                    globalThis.loadStreams(streamTargetUrl, resolve);
-                });
+                var inlineStreams = selected && Array.isArray(selected.streams) ? selected.streams :
+                    (detail && Array.isArray(detail.streams) ? detail.streams : null);
+                var streamsResponse = inlineStreams
+                    ? { success: true, data: inlineStreams }
+                    : await __sky_invoke(globalThis.loadStreams, [streamTargetUrl]);
                 var streams = streamsResponse && streamsResponse.success && Array.isArray(streamsResponse.data)
                     ? streamsResponse.data : [];
                 return streams.filter(function(stream) { return stream && stream.url; }).map(function(stream) {
