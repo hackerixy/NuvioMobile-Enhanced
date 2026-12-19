@@ -1817,7 +1817,7 @@ actual object PluginRepository {
                             ? stream.subtitles.filter(function(subtitle) { return subtitle && subtitle.url; })
                                 .map(function(subtitle) {
                                     return {
-                                        url: subtitle.url,
+                                        url: __sky_resolve_magic_url(subtitle.url, subtitle.headers || stream.headers || {}).url,
                                         language: subtitle.language || subtitle.lang || subtitle.label || subtitle.name || "und",
                                         name: subtitle.name || subtitle.label || null,
                                         headers: __sky_resolve_magic_url(subtitle.url, subtitle.headers || stream.headers || {}).headers
