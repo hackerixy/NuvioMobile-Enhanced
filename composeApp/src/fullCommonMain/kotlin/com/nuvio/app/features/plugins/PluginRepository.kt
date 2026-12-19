@@ -1025,9 +1025,10 @@ actual object PluginRepository {
 
             // Dean Edwards P.A.C.K.E.R. decoder for obfuscated provider scripts.
             function __sky_unpack_literal(value) {
-                return value.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, function(_, code) {
+                return value.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[0-7]{1,3}|.)/g, function(_, code) {
                     if (code.charAt(0) === "u") return String.fromCharCode(parseInt(code.slice(1), 16));
                     if (code.charAt(0) === "x") return String.fromCharCode(parseInt(code.slice(1), 16));
+                    if (/^[0-7]{1,3}$/.test(code)) return String.fromCharCode(parseInt(code, 8));
                     return ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v" })[code] || code;
                 });
             }
