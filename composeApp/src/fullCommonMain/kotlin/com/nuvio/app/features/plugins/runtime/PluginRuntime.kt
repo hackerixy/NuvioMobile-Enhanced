@@ -323,7 +323,7 @@ internal object PluginRuntime {
                     infoHash = item.stringOrNull("infoHash"),
                     headers = headers,
                     subtitles = subtitles,
-                    clearKeys = (item["behaviorHints"] as? JsonObject)?.get("clearKeys").toStreamClearKeys(),
+                    clearKeys = (item["clearKeys"] ?: (item["behaviorHints"] as? JsonObject)?.get("clearKeys")).toStreamClearKeys(),
                 )
             }.filter { it.url.isNotBlank() }
         }.getOrElse { emptyList() }
