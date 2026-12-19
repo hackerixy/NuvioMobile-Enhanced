@@ -28,6 +28,10 @@ object PlayerOrientationPreference {
         _portrait.value = !_portrait.value
     }
 
+    internal fun setPortrait(value: Boolean) {
+        _portrait.value = value
+    }
+
     internal fun reset() {
         _portrait.value = false
     }
