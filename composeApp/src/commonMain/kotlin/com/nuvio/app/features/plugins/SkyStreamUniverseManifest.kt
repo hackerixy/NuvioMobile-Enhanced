@@ -31,6 +31,12 @@ internal object SkyStreamUniverseManifest {
         val includedRepositories: List<String>,
     )
 
+    data class Provider(
+        val id: String,
+        val name: String,
+        val baseUrl: String,
+    )
+
     data class Plugin(
         val packageName: String,
         val name: String,
@@ -38,6 +44,7 @@ internal object SkyStreamUniverseManifest {
         val description: String?,
         val baseUrl: String?,
         val domains: List<String>,
+        val providers: List<Provider>,
         val hasSettings: Boolean,
         val languages: List<String>,
         val categories: List<String>,
@@ -87,6 +94,7 @@ internal object SkyStreamUniverseManifest {
                 description = entry.string("description"),
                 baseUrl = entry.string("baseUrl"),
                 domains = entry.urlList("domains"),
+                providers = entry.providerList("providers"),
                 hasSettings = entry["hasSettings"]?.jsonPrimitive?.booleanOrNull ?: false,
                 languages = entry.stringList("languages"),
                 categories = entry.stringList("categories"),
@@ -132,6 +140,18 @@ internal object SkyStreamUniverseManifest {
         }
         return resolved
     }
+
+    private fun JsonObject.providerList(key: String): List<Provider> =
+        (this[key] as? JsonArray)?.mapNotNull { value ->
+            val provider = value as? JsonObject ?: return@mapNotNull null
+            val baseUrl = provider.string("baseUrl") ?: return@mapNotNull null
+            val id = provider.string("id") ?: baseUrl
+            Provider(
+                id = id,
+                name = provider.string("name") ?: id,
+                baseUrl = baseUrl,
+            )
+        } ?: emptyList()
 
     private fun JsonObject.urlList(key: String): List<String> =
         (this[key] as? JsonArray)?.mapNotNull { value ->
