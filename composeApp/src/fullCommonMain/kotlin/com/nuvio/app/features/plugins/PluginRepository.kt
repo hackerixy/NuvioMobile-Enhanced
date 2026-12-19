@@ -714,44 +714,90 @@ actual object PluginRepository {
         val pluginNameJson = kotlinx.serialization.json.JsonPrimitive(plugin.name).toString()
         return """
             globalThis.manifest = $manifestJson;
-            globalThis.http_get = async function(url, headers) {
-                var response = await fetch(url, { method: "GET", headers: headers || {} });
+            function __sky_response(response, body) {
                 var responseHeaders = {};
                 ["content-type", "location", "set-cookie", "content-length", "server", "date"].forEach(function(name) {
                     var value = response.headers.get(name);
-                    if (value) responseHeaders[name] = value;
+                    if (value) responseHeaders[name] = name === "set-cookie" ? [value] : value;
                 });
                 return {
-                    body: await response.text(),
+                    body: body,
                     status: response.status,
                     statusCode: response.status,
-                    headers: responseHeaders
+                    code: response.status,
+                    ok: response.ok,
+                    headers: responseHeaders,
+                    url: response.url,
+                    finalUrl: response.url
                 };
+            }
+            globalThis.http_get = async function(url, headers) {
+                var response = await fetch(url, { method: "GET", headers: headers || {} });
+                return __sky_response(response, await response.text());
             };
-            globalThis.http_post = async function(url, headers, body) {
+            globalThis.http_post = async function(url, headersOrOptions, bodyArgument) {
+                var headers = {};
+                var body = bodyArgument;
+                if (headersOrOptions && typeof headersOrOptions === "object" &&
+                    (Object.prototype.hasOwnProperty.call(headersOrOptions, "headers") ||
+                     Object.prototype.hasOwnProperty.call(headersOrOptions, "body"))) {
+                    headers = headersOrOptions.headers || {};
+                    body = headersOrOptions.body;
+                } else {
+                    headers = headersOrOptions || {};
+                }
+                if (body != null && typeof body === "object") {
+                    var contentType = "";
+                    Object.keys(headers).forEach(function(name) {
+                        if (String(name).toLowerCase() === "content-type") contentType = String(headers[name]);
+                    });
+                    if (contentType.toLowerCase().indexOf("application/json") !== -1) {
+                        body = JSON.stringify(body);
+                    } else {
+                        body = Object.keys(body).map(function(name) {
+                            return encodeURIComponent(name) + "=" + encodeURIComponent(String(body[name]));
+                        }).join("&");
+                        if (!contentType) headers["Content-Type"] = "application/x-www-form-urlencoded";
+                    }
+                }
                 var response = await fetch(url, {
                     method: "POST",
-                    headers: headers || {},
+                    headers: headers,
                     body: body == null ? "" : String(body)
                 });
-                return {
-                    body: await response.text(),
-                    status: response.status,
-                    statusCode: response.status,
-                    headers: { "content-type": response.headers.get("content-type") || "" }
-                };
+                return __sky_response(response, await response.text());
             };
             globalThis.http_parallel = async function(requests) {
                 return await Promise.all((requests || []).map(async function(request) {
                     try { return await globalThis.http_get(request.url, request.headers); }
-                    catch (error) { return { body: "", status: 0, statusCode: 0, headers: {} }; }
+                    catch (error) {
+                        return { body: "", status: 0, statusCode: 0, code: 0, ok: false, headers: {}, url: "", finalUrl: "" };
+                    }
                 }));
             };
-            globalThis.readPreference = async function(key) {
+            globalThis.getPreference = async function(key) {
+                try {
+                    var stored = await __plugin_get_preference(String(key));
+                    if (stored !== null && stored !== undefined && stored !== "") return JSON.parse(String(stored));
+                } catch (error) {}
                 return Object.prototype.hasOwnProperty.call(SCRAPER_SETTINGS, key)
                     ? SCRAPER_SETTINGS[key] : null;
             };
-            globalThis.getPreference = globalThis.readPreference;
+            globalThis.readPreference = globalThis.getPreference;
+            globalThis.setPreference = async function(key, value) {
+                await __plugin_set_preference(String(key), JSON.stringify(value));
+                return true;
+            };
+            globalThis._dartAsyncCall = async function(method, args) {
+                args = args || {};
+                if (method === "get_preference" || method === "get_storage") {
+                    return await globalThis.getPreference(args.key);
+                }
+                if (method === "set_preference" || method === "set_storage") {
+                    return await globalThis.setPreference(args.key, args.value);
+                }
+                return null;
+            };
             $source
             if (typeof globalThis.getSettings === "function") {
                 globalThis.onSettings = globalThis.getSettings;
