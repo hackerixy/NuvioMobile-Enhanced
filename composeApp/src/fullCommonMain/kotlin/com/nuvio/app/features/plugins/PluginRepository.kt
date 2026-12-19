@@ -1194,8 +1194,8 @@ actual object PluginRepository {
                         var stream = new StreamResult({
                             url: url,
                             source: label || undefined,
-                            quality: undefined,
-                            type: type || (/\\.m3u8(?:[?#]|$)/i.test(url) ? "m3u8" : (/\\.mpd(?:[?#]|$)/i.test(url) ? "dash" : "video")),
+                            quality: type === "m3u8" ? "Auto" : undefined,
+                            type: type || (/\.m3u8(?:[?#]|$)/i.test(url) ? "m3u8" : (/\.mpd(?:[?#]|$)/i.test(url) ? "dash" : "video")),
                             headers: pageUrl ? { Referer: pageUrl } : {}
                         });
                         if (subtitleTracks.length) {
@@ -1288,7 +1288,9 @@ actual object PluginRepository {
                             if (!response || response.status !== 200) return [];
                             body = response.body || "";
                             addSubtitleTracks(body, pageUrl);
-                            var voeMatch = /'hls'\s*:\s*'([^']+)'/i.exec(body) || /"hls"\s*:\s*"([^"]+)"/i.exec(body);
+                            var voeMatch = /'hls'\s*:\s*'([^']+)'/i.exec(body) ||
+                                /"hls"\s*:\s*"([^"]+)"/i.exec(body) ||
+                                /\bhls\s*:\s*["']([^"']+)["']/i.exec(body);
                             if (!voeMatch) return [];
                             var voeUrl = voeMatch[1].replace(/\\\//g, "/").replace(/&amp;/g, "&");
                             return [makeStream(voeUrl, "https://voe.sx", "Voe", "m3u8")];
@@ -1307,6 +1309,11 @@ actual object PluginRepository {
                             var part1 = /['"]([^'"]+)['"]/.exec(innerHtml);
                             var tapeUrl = part2 ? "https:" + part2[1] + part2[2] : (part1 ? "https:" + part1[1] : "");
                             tapeUrl = tapeUrl.replace(/&amp;/g, "&");
+                            if (tapeUrl.indexOf("https:/") === 0 && tapeUrl.indexOf("https://") !== 0) {
+                                tapeUrl = tapeUrl.replace(/^https:\//, "https://");
+                            } else if (tapeUrl.charAt(0) === "/") {
+                                tapeUrl = "https://streamtape.com" + tapeUrl;
+                            }
                             if (!tapeUrl || tapeUrl === "https:") return [];
                             return [makeStream(tapeUrl, "https://streamtape.com", "StreamTape", "video")];
                         }
