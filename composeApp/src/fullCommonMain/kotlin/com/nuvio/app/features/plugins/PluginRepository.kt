@@ -743,7 +743,7 @@ actual object PluginRepository {
             "SkyStream archive is empty or exceeds the size limit"
         }
 
-        val zip = ZipInputStream(ByteArrayInputStream(archive))
+        val zip = ZipInputStream(ByteArrayInputStream(archive), verifyCentralDirectory = true)
         val extracted = mutableMapOf<String, ByteArray>()
         var totalInflated = 0
         var entryCount = 0
