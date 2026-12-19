@@ -198,7 +198,20 @@ internal object JsBindings {
                 url: parsed.url,
                 headers: {
                     get: function(name) {
-                        return parsed.headers[name.toLowerCase()] || null;
+                        return parsed.headers[String(name).toLowerCase()] || null;
+                    },
+                    has: function(name) {
+                        return Object.prototype.hasOwnProperty.call(parsed.headers || {}, String(name).toLowerCase());
+                    },
+                    forEach: function(callback) {
+                        Object.keys(parsed.headers || {}).forEach(function(name) {
+                            callback(parsed.headers[name], name, this);
+                        }, this);
+                    },
+                    entries: function() {
+                        return Object.keys(parsed.headers || {}).map(function(name) {
+                            return [name, parsed.headers[name]];
+                        });
                     }
                 },
                 arrayBuffer: function() {
