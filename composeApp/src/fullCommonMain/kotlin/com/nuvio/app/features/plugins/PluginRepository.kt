@@ -1111,7 +1111,7 @@ actual object PluginRepository {
                     return null;
                 }
                 function unpackOne(value) {
-                    var startPattern = /eval\\s*\\(\\s*function\\s*\\(/g;
+                    var startPattern = /eval\s*\(\s*function\s*\(/g;
                     var match;
                     while ((match = startPattern.exec(value)) !== null) {
                         var evalStart = match.index;
@@ -1129,13 +1129,13 @@ actual object PluginRepository {
                         var cursor = skipWhitespace(value, payload.end);
                         if (value.charAt(cursor++) !== ",") continue;
                         cursor = skipWhitespace(value, cursor);
-                        var radixMatch = /^\\d+/.exec(value.slice(cursor));
+                        var radixMatch = /^\d+/.exec(value.slice(cursor));
                         if (!radixMatch) continue;
                         var radix = Number(radixMatch[0]);
                         cursor = skipWhitespace(value, cursor + radixMatch[0].length);
                         if (value.charAt(cursor++) !== ",") continue;
                         cursor = skipWhitespace(value, cursor);
-                        var countMatch = /^\\d+/.exec(value.slice(cursor));
+                        var countMatch = /^\d+/.exec(value.slice(cursor));
                         if (!countMatch) continue;
                         var count = Number(countMatch[0]);
                         cursor = skipWhitespace(value, cursor + countMatch[0].length);
