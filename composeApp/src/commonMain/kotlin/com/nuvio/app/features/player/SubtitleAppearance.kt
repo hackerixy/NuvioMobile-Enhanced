@@ -141,7 +141,7 @@ internal fun decodeAssSubtitleStyle(value: String?): SubtitleStyleState {
         outlineWidth = (stored.outlineWidth ?: defaults.outlineWidth).coerceIn(subtitleOutlineWidthRange),
         bold = stored.bold ?: defaults.bold,
         fontSizeSp = (stored.fontSizeSp ?: defaults.fontSizeSp).coerceIn(subtitleFontSizeRangeSp),
-        bottomOffset = (stored.bottomOffset ?: defaults.bottomOffset).coerceIn(0, 200),
+        bottomOffset = (stored.bottomOffset ?: defaults.bottomOffset).coerceIn(0, 900),
         appearance = stored.appearance?.normalized() ?: defaults.appearance,
     )
 }
