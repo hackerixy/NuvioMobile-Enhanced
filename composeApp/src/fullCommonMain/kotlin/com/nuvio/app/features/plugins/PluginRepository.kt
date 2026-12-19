@@ -864,16 +864,19 @@ actual object PluginRepository {
                 });
                 var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
-                var streamTargetUrl = item.url;
-                if (kind === "tv") {
-                    if (!episodes.length) return [];
-                    var selected = episodes.find(function(entry) {
-                        return Number(entry.season) === Number(season || 0) &&
-                            Number(entry.episode) === Number(episode || 0);
-                    }) || episodes[0];
-                    streamTargetUrl = selected && selected.url;
-                } else if (detail && typeof detail.url === "string" && detail.url) {
-                    streamTargetUrl = detail.url;
+                var streamTargetUrl = detail && typeof detail.url === "string" && detail.url
+                    ? detail.url : item.url;
+                if (kind === "tv" && !episodes.length) return [];
+                if (episodes.length) {
+                    var selected = kind === "tv"
+                        ? (episodes.find(function(entry) {
+                            return Number(entry.season) === Number(season || 0) &&
+                                Number(entry.episode) === Number(episode || 0);
+                        }) || episodes[0])
+                        : (episodes.find(function(entry) {
+                            return Number(entry.season) === 0 && Number(entry.episode) === 0;
+                        }) || episodes[0]);
+                    if (selected && selected.url) streamTargetUrl = selected.url;
                 }
                 if (!streamTargetUrl) return [];
                 var streamsResponse = await new Promise(function(resolve) {
