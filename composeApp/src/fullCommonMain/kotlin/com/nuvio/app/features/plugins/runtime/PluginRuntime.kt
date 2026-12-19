@@ -336,6 +336,10 @@ internal object PluginRuntime {
                     drmKid = item.stringOrNull("drmKid"),
                     drmKey = item.stringOrNull("drmKey"),
                     licenseUrl = item.stringOrNull("licenseUrl"),
+                    licenseHeaders = (item["licenseHeaders"] as? JsonObject)
+                        ?.mapNotNull { (key, value) -> value.jsonPrimitive.contentOrNull?.let { key to it } }
+                        ?.toMap()
+                        ?.takeIf { it.isNotEmpty() },
                 )
             }.filter { it.url.isNotBlank() }
         }.getOrElse { emptyList() }
