@@ -1032,7 +1032,8 @@ actual object PluginRepository {
                                     };
                                 })
                             : null,
-                        clearKeys: stream.clearKeys || null,
+                        clearKeys: stream.clearKeys ||
+                            (stream.behaviorHints && stream.behaviorHints.clearKeys) || null,
                         headers: __sky_normalize_headers(stream.headers || {})
                     };
                 });
