@@ -896,6 +896,41 @@ actual object PluginRepository {
                 });
                 return output;
             }
+            function __sky_base64_utf8(value) {
+                var binary = atob(String(value || ""));
+                var encoded = "";
+                for (var i = 0; i < binary.length; i++) {
+                    encoded += "%" + ("0" + binary.charCodeAt(i).toString(16)).slice(-2);
+                }
+                try { return decodeURIComponent(encoded); }
+                catch (_) { return binary; }
+            }
+            // SkyStream special proxy URLs carry their target in base64. Nuvio's
+            // player can request the decoded URL directly with the stream headers.
+            function __sky_resolve_magic_url(rawUrl, fallbackHeaders) {
+                var url = String(rawUrl || "");
+                var headers = __sky_normalize_headers(fallbackHeaders || {});
+                var prefix = null;
+                if (url.indexOf("MAGIC_PROXY_v1") === 0) prefix = "MAGIC_PROXY_v1";
+                else if (url.indexOf("MAGIC_PROXY:") === 0) prefix = "MAGIC_PROXY:";
+                if (prefix) {
+                    try {
+                        var decoded = __sky_base64_utf8(url.slice(prefix.length)).trim();
+                        if (/^https?:\/\//i.test(decoded)) url = decoded;
+                    } catch (_) {}
+                } else if (url.indexOf("MAGIC_PROXY_v2") === 0) {
+                    try {
+                        var config = JSON.parse(__sky_base64_utf8(url.slice("MAGIC_PROXY_v2".length)));
+                        if (config && typeof config.url === "string" && /^https?:\/\//i.test(config.url)) {
+                            url = config.url;
+                            if (config.headers && typeof config.headers === "object") {
+                                headers = __sky_normalize_headers(config.headers);
+                            }
+                        }
+                    } catch (_) {}
+                }
+                return { url: url, headers: headers };
+            }
             function __sky_form_body(body, headers) {
                 if (body == null) return "";
                 if (typeof body !== "object") {
@@ -1764,11 +1799,12 @@ actual object PluginRepository {
                 var streams = streamsResponse && streamsResponse.success && Array.isArray(streamsResponse.data)
                     ? streamsResponse.data : [];
                 return streams.filter(function(stream) { return stream && stream.url; }).map(function(stream) {
+                    var resolved = __sky_resolve_magic_url(stream.url, stream.headers || {});
                     return {
                         title: title,
                         name: stream.name || stream.source || "SkyStream",
                         provider: $pluginNameJson,
-                        url: stream.url,
+                        url: resolved.url,
                         quality: stream.quality || null,
                         size: stream.size || null,
                         language: stream.language || null,
