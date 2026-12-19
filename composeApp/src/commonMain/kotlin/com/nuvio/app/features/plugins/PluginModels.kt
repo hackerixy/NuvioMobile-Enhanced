@@ -92,6 +92,8 @@ data class PluginRuntimeResult(
     val drmKey: String? = null,
     val licenseUrl: String? = null,
     val licenseHeaders: Map<String, String>? = null,
+    val proxyRequestHeaders: Map<String, String>? = null,
+    val proxyResponseHeaders: Map<String, String>? = null,
 )
 
 @Serializable
