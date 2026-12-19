@@ -910,26 +910,34 @@ actual object PluginRepository {
             function __sky_resolve_magic_url(rawUrl, fallbackHeaders) {
                 var url = String(rawUrl || "");
                 var headers = __sky_normalize_headers(fallbackHeaders || {});
-                var prefix = null;
-                if (url.indexOf("MAGIC_PROXY_v1") === 0) prefix = "MAGIC_PROXY_v1";
-                else if (url.indexOf("MAGIC_PROXY:") === 0) prefix = "MAGIC_PROXY:";
-                if (prefix) {
+                var inlinePlaylist = null;
+                if (url.indexOf("magic_m3u8:") === 0) {
                     try {
-                        var decoded = __sky_base64_utf8(url.slice(prefix.length)).trim();
-                        if (/^https?:\/\//i.test(decoded)) url = decoded;
+                        var playlist = __sky_base64_utf8(url.slice("magic_m3u8:".length));
+                        if (playlist.indexOf("#EXTM3U") !== -1) inlinePlaylist = playlist;
                     } catch (_) {}
-                } else if (url.indexOf("MAGIC_PROXY_v2") === 0) {
-                    try {
-                        var config = JSON.parse(__sky_base64_utf8(url.slice("MAGIC_PROXY_v2".length)));
-                        if (config && typeof config.url === "string" && /^https?:\/\//i.test(config.url)) {
-                            url = config.url;
-                            if (config.headers && typeof config.headers === "object") {
-                                headers = __sky_normalize_headers(config.headers);
+                } else {
+                    var prefix = null;
+                    if (url.indexOf("MAGIC_PROXY_v1") === 0) prefix = "MAGIC_PROXY_v1";
+                    else if (url.indexOf("MAGIC_PROXY:") === 0) prefix = "MAGIC_PROXY:";
+                    if (prefix) {
+                        try {
+                            var decoded = __sky_base64_utf8(url.slice(prefix.length)).trim();
+                            if (/^https?:\/\//i.test(decoded)) url = decoded;
+                        } catch (_) {}
+                    } else if (url.indexOf("MAGIC_PROXY_v2") === 0) {
+                        try {
+                            var config = JSON.parse(__sky_base64_utf8(url.slice("MAGIC_PROXY_v2".length)));
+                            if (config && typeof config.url === "string" && /^https?:\/\//i.test(config.url)) {
+                                url = config.url;
+                                if (config.headers && typeof config.headers === "object") {
+                                    headers = __sky_normalize_headers(config.headers);
+                                }
                             }
-                        }
-                    } catch (_) {}
+                        } catch (_) {}
+                    }
                 }
-                return { url: url, headers: headers };
+                return { url: url, headers: headers, inlinePlaylist: inlinePlaylist };
             }
             function __sky_form_body(body, headers) {
                 if (body == null) return "";
@@ -1805,6 +1813,7 @@ actual object PluginRepository {
                         name: stream.name || stream.source || "SkyStream",
                         provider: $pluginNameJson,
                         url: resolved.url,
+                        inlinePlaylist: resolved.inlinePlaylist,
                         quality: stream.quality || null,
                         size: stream.size || null,
                         language: stream.language || null,
