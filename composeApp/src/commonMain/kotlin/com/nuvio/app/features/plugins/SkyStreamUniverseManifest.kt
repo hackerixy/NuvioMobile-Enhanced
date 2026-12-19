@@ -44,6 +44,9 @@ internal object SkyStreamUniverseManifest {
     )
 
     fun parseRepository(payload: String, manifestUrl: String): Repository {
+        require(manifestUrl.startsWith("https://", ignoreCase = true)) {
+            "SkyStream repositories must use HTTPS"
+        }
         val root = json.parseToJsonElement(payload).jsonObject
         val name = root.string("name") ?: error("SkyStream repository has no name")
         val pluginLists = root.stringList("pluginLists")
