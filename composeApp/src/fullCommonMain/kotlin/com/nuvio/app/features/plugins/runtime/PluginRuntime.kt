@@ -294,8 +294,11 @@ internal object PluginRuntime {
                 val subtitles = (item["subtitles"] as? JsonArray)?.mapNotNull { subElement ->
                     val subObj = subElement as? JsonObject ?: return@mapNotNull null
                     val subUrl = subObj["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val subLang = subObj["language"]?.jsonPrimitive?.contentOrNull ?: "Unknown"
+                    val subLang = subObj["language"]?.jsonPrimitive?.contentOrNull
+                        ?: subObj["lang"]?.jsonPrimitive?.contentOrNull
+                        ?: "Unknown"
                     val subName = subObj["name"]?.jsonPrimitive?.contentOrNull
+                        ?: subObj["label"]?.jsonPrimitive?.contentOrNull
                     val subHeaders = (subObj["headers"] as? JsonObject)
                         ?.mapNotNull { (key, value) ->
                             value.jsonPrimitive.contentOrNull?.let { key to it }
