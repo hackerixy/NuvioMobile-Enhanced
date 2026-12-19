@@ -837,8 +837,29 @@ actual object PluginRepository {
                     finalUrl: response.url
                 };
             }
+            function __sky_normalize_headers(input) {
+                var output = {};
+                if (!input || typeof input !== "object") return output;
+                Object.keys(input).forEach(function(name) {
+                    var value = input[name];
+                    if (String(name).toLowerCase() === "headers" && value && typeof value === "object") {
+                        Object.keys(value).forEach(function(nestedName) {
+                            var nestedValue = value[nestedName];
+                            if (nestedValue != null && typeof nestedValue !== "object") {
+                                output[nestedName] = String(nestedValue);
+                            }
+                        });
+                    } else if (value != null && typeof value !== "object") {
+                        output[name] = String(value);
+                    }
+                });
+                return output;
+            }
             globalThis.http_get = async function(url, headers) {
-                var response = await fetch(url, { method: "GET", headers: headers || {} });
+                var response = await fetch(url, {
+                    method: "GET",
+                    headers: __sky_normalize_headers(headers)
+                });
                 return __sky_response(response, await response.text());
             };
             globalThis.http_post = async function(url, headersOrOptions, bodyArgument) {
@@ -847,10 +868,10 @@ actual object PluginRepository {
                 if (headersOrOptions && typeof headersOrOptions === "object" &&
                     (Object.prototype.hasOwnProperty.call(headersOrOptions, "headers") ||
                      Object.prototype.hasOwnProperty.call(headersOrOptions, "body"))) {
-                    headers = headersOrOptions.headers || {};
+                    headers = __sky_normalize_headers(headersOrOptions.headers || {});
                     body = headersOrOptions.body;
                 } else {
-                    headers = headersOrOptions || {};
+                    headers = __sky_normalize_headers(headersOrOptions || {});
                 }
                 if (body != null && typeof body === "object") {
                     var contentType = "";
