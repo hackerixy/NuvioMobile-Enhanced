@@ -154,3 +154,5 @@ jobs:
           retention-days: 7
 
 # Rebuild iOS test IPA with updated player preferences.
+
+# Build profile playback speed persistence.
