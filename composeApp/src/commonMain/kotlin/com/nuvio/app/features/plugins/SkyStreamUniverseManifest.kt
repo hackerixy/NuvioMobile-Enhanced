@@ -139,8 +139,15 @@ internal object SkyStreamUniverseManifest {
         require(scheme.equals("https", true)) {
             "SkyStream repositories must use HTTPS"
         }
-        return resolved
+        return canonicalizeGitHubUrl(resolved)
     }
+
+    private fun canonicalizeGitHubUrl(url: String): String =
+        url.replace(
+            "https://raw.githubusercontent.com/Skywave22/TJ-Plugins/",
+            "https://raw.githubusercontent.com/TanveerForge/TJ-Plugins/",
+            ignoreCase = true,
+        )
 
     private fun JsonObject.providerList(key: String): List<Provider> =
         (this[key] as? JsonArray)?.mapNotNull { value ->
