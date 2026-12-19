@@ -1005,7 +1005,7 @@ actual object PluginRepository {
                 var dictionary = String(words || "").split("|");
                 for (var index = total - 1; index >= 0; index--) {
                     var token = encode(index);
-                    if (dictionary[index]) payload = payload.replace(new RegExp("\\b" + token + "\\b", "g"), dictionary[index]);
+                    if (dictionary[index]) payload = payload.replace(new RegExp("\\b" + token + "\\b", "g"), function() { return dictionary[index]; });
                 }
                 return payload;
             }
@@ -1269,7 +1269,8 @@ actual object PluginRepository {
                 var metadata = await metadataResponse.json();
                 var title = metadata.title || metadata.name;
                 if (!title) return [];
-                var searchResponse = await __sky_invoke(globalThis.search, [title]);
+                var searchArgs = globalThis.search.length >= 3 ? [title, 1] : [title];
+                var searchResponse = await __sky_invoke(globalThis.search, searchArgs);
                 var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
                     ? searchResponse.data : [];
                 if (!candidates.length) return [];
