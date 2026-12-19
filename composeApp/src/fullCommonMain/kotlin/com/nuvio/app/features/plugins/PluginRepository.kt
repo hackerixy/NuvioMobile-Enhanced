@@ -542,9 +542,10 @@ actual object PluginRepository {
         }
 
         require(discovered.isNotEmpty()) { "SkyStream repository contains no plugins" }
+        val pluginSources = fetchSkyStreamPluginSources(discovered.values.toList())
         val scrapers = discovered.values.mapNotNull { plugin ->
             runCatching {
-                val source = fetchSkyStreamPluginSource(plugin.packageUrl, plugin.packageName)
+                val source = pluginSources[plugin.packageName]
                     ?: error("No compatible plugin.js source found for ${plugin.packageName}")
                 val code = buildSkyStreamAdapter(source, plugin)
                 val scraperId = "${manifestUrl.lowercase()}:skystream:${plugin.packageName}"
@@ -596,45 +597,56 @@ actual object PluginRepository {
         ) to scrapers
     }
 
-    private suspend fun fetchSkyStreamPluginSource(
-        packageUrl: String,
-        packageName: String,
-    ): String? {
-        val rawPrefix = "https://raw.githubusercontent.com/"
-        if (!packageUrl.startsWith(rawPrefix)) return null
-        val parts = packageUrl.removePrefix(rawPrefix).split('/')
-        if (parts.size < 5) return null
-        val owner = parts[0]
-        val repository = parts[1]
-        val branch = parts[2]
-        val apiUrl = "https://api.github.com/repos/$owner/$repository/git/trees/$branch?recursive=1"
-        val treePayload = httpGetText(apiUrl)
-        val treeRoot = json.parseToJsonElement(treePayload) as? kotlinx.serialization.json.JsonObject
-            ?: return null
-        val entries = treeRoot["tree"] as? kotlinx.serialization.json.JsonArray ?: return null
-        val manifestPaths = entries.mapNotNull { entry ->
-            val item = entry as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
-            val itemPath = item["path"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            itemPath.takeIf { it.endsWith("/plugin.json") || it == "plugin.json" }
-        }.take(250)
+    private suspend fun fetchSkyStreamPluginSources(
+        plugins: List<SkyStreamUniverseManifest.Plugin>,
+    ): Map<String, String> {
+        val requestedByRepository = plugins.mapNotNull { plugin ->
+            val prefix = "https://raw.githubusercontent.com/"
+            if (!plugin.packageUrl.startsWith(prefix)) return@mapNotNull null
+            val parts = plugin.packageUrl.removePrefix(prefix).split('/')
+            if (parts.size < 5) return@mapNotNull null
+            Triple("${parts[0]}/${parts[1]}/${parts[2]}", plugin.packageName, parts)
+        }.groupBy({ it.first }, { it })
 
-        for (manifestPath in manifestPaths) {
-            val base = manifestPath.substringBeforeLast('/', "")
-            val manifestCode = httpGetText(
-                "https://raw.githubusercontent.com/$owner/$repository/$branch/$manifestPath",
-            )
-            val manifestObject = runCatching {
-                json.parseToJsonElement(manifestCode) as? kotlinx.serialization.json.JsonObject
-            }.getOrNull() ?: continue
-            val listedPackage = manifestObject["packageName"]?.jsonPrimitive?.contentOrNull
-                ?: manifestObject["id"]?.jsonPrimitive?.contentOrNull
-            if (listedPackage != packageName) continue
-            val sourcePath = if (base.isEmpty()) "plugin.js" else "$base/plugin.js"
-            return httpGetText(
-                "https://raw.githubusercontent.com/$owner/$repository/$branch/$sourcePath",
-            )
+        val resolved = mutableMapOf<String, String>()
+        requestedByRepository.forEach { (repositoryKey, requests) ->
+            val first = requests.first()
+            val owner = first.third[0]
+            val repository = first.third[1]
+            val branch = first.third[2]
+            val wantedPackages = requests.map { it.second }.toSet()
+            val apiUrl = "https://api.github.com/repos/$owner/$repository/git/trees/$branch?recursive=1"
+            val treePayload = httpGetText(apiUrl)
+            val treeRoot = json.parseToJsonElement(treePayload) as? kotlinx.serialization.json.JsonObject
+                ?: return@forEach
+            val entries = treeRoot["tree"] as? kotlinx.serialization.json.JsonArray ?: return@forEach
+            val manifestPaths = entries.mapNotNull { entry ->
+                val item = entry as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                val itemPath = item["path"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                itemPath.takeIf { it.endsWith("/plugin.json") || it == "plugin.json" }
+            }.take(250)
+
+            for (manifestPath in manifestPaths) {
+                val base = manifestPath.substringBeforeLast('/', "")
+                val manifestCode = runCatching {
+                    httpGetText("https://raw.githubusercontent.com/$owner/$repository/$branch/$manifestPath")
+                }.getOrNull() ?: continue
+                val manifestObject = runCatching {
+                    json.parseToJsonElement(manifestCode) as? kotlinx.serialization.json.JsonObject
+                }.getOrNull() ?: continue
+                val listedPackage = manifestObject["packageName"]?.jsonPrimitive?.contentOrNull
+                    ?: manifestObject["id"]?.jsonPrimitive?.contentOrNull
+                    ?: continue
+                if (listedPackage !in wantedPackages) continue
+                val sourcePath = if (base.isEmpty()) "plugin.js" else "$base/plugin.js"
+                val source = runCatching {
+                    httpGetText("https://raw.githubusercontent.com/$owner/$repository/$branch/$sourcePath")
+                }.getOrNull() ?: continue
+                resolved[listedPackage] = source
+            }
+            log.i { "SkyStream source resolution $repositoryKey: ${resolved.keys.intersect(wantedPackages).size}/${wantedPackages.size} plugins" }
         }
-        return null
+        return resolved
     }
 
     private fun buildSkyStreamAdapter(
