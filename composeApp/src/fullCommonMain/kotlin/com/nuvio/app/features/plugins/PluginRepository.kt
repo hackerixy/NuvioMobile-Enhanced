@@ -1153,6 +1153,88 @@ actual object PluginRepository {
                 getLanguage: function() { return "en"; },
                 getRegion: function() { return "US"; }
             };
+            // Generic fallback for extractor links when a bundled provider does not
+            // ship a host-specific skystream-extractors implementation.
+            if (typeof globalThis.loadExtractor !== "function") {
+                globalThis.loadExtractor = async function(input, referer) {
+                    var startUrl = typeof input === "string" ? input : (input && (input.url || input.link)) || "";
+                    if (!/^https?:\\/\\//i.test(startUrl) && !/^magnet:/i.test(startUrl)) return [];
+                    var visited = {};
+                    var mediaPattern = /\\.(?:m3u8|mp4|mpd|mkv)(?:[?#]|$)/i;
+                    function makeStream(url, pageUrl, label) {
+                        return new StreamResult({
+                            url: url,
+                            source: label || "SkyStream extractor",
+                            quality: "Auto",
+                            headers: pageUrl ? { Referer: pageUrl } : {}
+                        });
+                    }
+                    async function resolvePage(pageUrl, parentUrl, depth) {
+                        if (!pageUrl || visited[pageUrl] || depth > 2) return [];
+                        visited[pageUrl] = true;
+                        if (/^magnet:/i.test(pageUrl) || mediaPattern.test(pageUrl)) {
+                            return [makeStream(pageUrl, parentUrl || referer, "Direct media")];
+                        }
+                        var response;
+                        try {
+                            response = await fetch(pageUrl, {
+                                method: "GET",
+                                headers: parentUrl || referer ? { Referer: parentUrl || referer } : {}
+                            });
+                        } catch (error) { return []; }
+                        if (!response || !response.ok) return [];
+                        var page = await response.text();
+                        var decoded = globalThis.getAndUnpack(page);
+                        var sources = [];
+                        function addCandidate(value) {
+                            if (!value) return;
+                            var candidate = String(value).replace(/\\\\\\\//g, "/").replace(/&amp;/g, "&");
+                            if (candidate.indexOf("//") === 0) candidate = "https:" + candidate;
+                            try { candidate = new URL(candidate, pageUrl).href; } catch (error) {}
+                            if (/^https?:\\/\\//i.test(candidate) && mediaPattern.test(candidate) &&
+                                sources.indexOf(candidate) === -1) sources.push(candidate);
+                        }
+                        function scan(sourceText) {
+                            try {
+                                var $ = cheerio.load(String(sourceText || ""));
+                                $("video[src], source[src], source[data-src], video source[src]").each(function() {
+                                    var node = $(this);
+                                    addCandidate(node.attr("src") || node.attr("data-src"));
+                                });
+                                $("iframe[src]").each(function() {
+                                    var node = $(this);
+                                    addCandidate(node.attr("src"));
+                                });
+                            } catch (error) {}
+                            var expression = /(?:file|src|source|url)\\s*[:=]\\s*["']([^"']+\\.(?:m3u8|mp4|mpd|mkv)(?:\\?[^"']*)?)["']/ig;
+                            var match;
+                            while ((match = expression.exec(String(sourceText || ""))) !== null) addCandidate(match[1]);
+                            var plain = /https?:\\/\\/[^\\s"'<>\\\\]+\\.(?:m3u8|mp4|mpd|mkv)(?:\\?[^\\s"'<>\\\\]*)?/ig;
+                            while ((match = plain.exec(String(sourceText || ""))) !== null) addCandidate(match[0]);
+                        }
+                        scan(page);
+                        if (decoded !== page) scan(decoded);
+                        var results = sources.map(function(url) { return makeStream(url, pageUrl); });
+                        if (!results.length && depth < 2) {
+                            var frameUrls = [];
+                            try {
+                                var $frames = cheerio.load(page);
+                                $frames("iframe[src]").each(function() {
+                                    var frame = $frames(this).attr("src");
+                                    if (frame) {
+                                        try { frameUrls.push(new URL(frame, pageUrl).href); } catch (error) {}
+                                    }
+                                });
+                            } catch (error) {}
+                            for (var i = 0; i < frameUrls.length && !results.length; i++) {
+                                results = await resolvePage(frameUrls[i], pageUrl, depth + 1);
+                            }
+                        }
+                        return results;
+                    }
+                    return resolvePage(startUrl, referer || "", 0);
+                };
+            }
             $source
             if (typeof globalThis.getSettings === "function") {
                 globalThis.onSettings = async function() {
