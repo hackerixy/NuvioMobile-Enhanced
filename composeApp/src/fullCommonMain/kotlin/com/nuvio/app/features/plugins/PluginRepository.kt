@@ -1243,6 +1243,25 @@ actual object PluginRepository {
                                     }
                                 });
                             } catch (error) {}
+                            var trackPattern = /<track\b([^>]*)>/ig;
+                            var trackMatch;
+                            while ((trackMatch = trackPattern.exec(String(sourceText || ""))) !== null) {
+                                var attrs = trackMatch[1];
+                                var kindMatch = attrs.match(/\bkind\s*=\s*["']([^"']+)["']/i);
+                                var srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+                                var langMatch = attrs.match(/\bsrclang\s*=\s*["']([^"']+)["']/i);
+                                var labelMatch = attrs.match(/\blabel\s*=\s*["']([^"']+)["']/i);
+                                if (!srcMatch || (kindMatch && !/^(subtitles|captions)$/i.test(kindMatch[1]))) continue;
+                                var trackUrl = srcMatch[1].replace(/&amp;/g, "&");
+                                try { trackUrl = new URL(trackUrl, pageUrl).href; } catch (error) {}
+                                if (!subtitleTracks.some(function(existing) { return existing.url === trackUrl; })) {
+                                    subtitleTracks.push({
+                                        url: trackUrl,
+                                        language: langMatch && langMatch[1] || labelMatch && labelMatch[1] || "und",
+                                        name: labelMatch && labelMatch[1] || langMatch && langMatch[1] || null
+                                    });
+                                }
+                            }
                             var expression = /(?:file|src|source|url)\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4|mpd|mkv)(?:\?[^"']*)?)["']/ig;
                             var match;
                             while ((match = expression.exec(String(sourceText || ""))) !== null) addCandidate(match[1]);
