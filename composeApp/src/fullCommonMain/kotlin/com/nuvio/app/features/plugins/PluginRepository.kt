@@ -1074,15 +1074,104 @@ actual object PluginRepository {
             }
             globalThis.getAndUnpack = function(input) {
                 var source = String(input || "");
-                // Parameter names vary between packer builds (the final argument is often "r", not "d").
-                var pattern = /eval\s*\(\s*function\s*\(\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*,\s*[A-Za-z_$][\w$]*\s*\)\s*\{[\s\S]*?\}\s*\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\.split\(\s*['"]\|['"]\s*\)(?:\s*,\s*[^)]*)?\s*\)\s*\)/g;
-                function literal(token) { return __sky_unpack_literal(token.slice(1, -1)); }
+                function skipWhitespace(value, index) {
+                    while (index < value.length && /\\s/.test(value.charAt(index))) index++;
+                    return index;
+                }
+                function matchingDelimiter(value, start, opening, closing) {
+                    var depth = 0, quote = null, escaped = false, lineComment = false, blockComment = false;
+                    for (var i = start; i < value.length; i++) {
+                        var ch = value.charAt(i), nextChar = value.charAt(i + 1);
+                        if (lineComment) { if (ch === "\\n" || ch === "\\r") lineComment = false; continue; }
+                        if (blockComment) { if (ch === "*" && nextChar === "/") { blockComment = false; i++; } continue; }
+                        if (quote) {
+                            if (escaped) escaped = false;
+                            else if (ch === "\\\\") escaped = true;
+                            else if (ch === quote) quote = null;
+                            continue;
+                        }
+                        if (ch === "'" || ch === '"' || ch === "`") { quote = ch; continue; }
+                        if (ch === "/" && nextChar === "/") { lineComment = true; i++; continue; }
+                        if (ch === "/" && nextChar === "*") { blockComment = true; i++; continue; }
+                        if (ch === opening) depth++;
+                        else if (ch === closing && --depth === 0) return i;
+                    }
+                    return -1;
+                }
+                function readQuoted(value, index) {
+                    var quote = value.charAt(index);
+                    if (quote !== "'" && quote !== '"') return null;
+                    var escaped = false;
+                    for (var i = index + 1; i < value.length; i++) {
+                        var ch = value.charAt(i);
+                        if (escaped) escaped = false;
+                        else if (ch === "\\\\") escaped = true;
+                        else if (ch === quote) return { value: __sky_unpack_literal(value.slice(index + 1, i)), end: i + 1 };
+                    }
+                    return null;
+                }
+                function unpackOne(value) {
+                    var startPattern = /eval\\s*\\(\\s*function\\s*\\(/g;
+                    var match;
+                    while ((match = startPattern.exec(value)) !== null) {
+                        var evalStart = match.index;
+                        var paramsEnd = value.indexOf(")", startPattern.lastIndex);
+                        if (paramsEnd < 0) continue;
+                        var bodyStart = skipWhitespace(value, paramsEnd + 1);
+                        if (value.charAt(bodyStart) !== "{") continue;
+                        var bodyEnd = matchingDelimiter(value, bodyStart, "{", "}");
+                        if (bodyEnd < 0) continue;
+                        var callStart = skipWhitespace(value, bodyEnd + 1);
+                        if (value.charAt(callStart) !== "(") continue;
+                        var argsStart = skipWhitespace(value, callStart + 1);
+                        var payload = readQuoted(value, argsStart);
+                        if (!payload) continue;
+                        var cursor = skipWhitespace(value, payload.end);
+                        if (value.charAt(cursor++) !== ",") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var radixMatch = /^\\d+/.exec(value.slice(cursor));
+                        if (!radixMatch) continue;
+                        var radix = Number(radixMatch[0]);
+                        cursor = skipWhitespace(value, cursor + radixMatch[0].length);
+                        if (value.charAt(cursor++) !== ",") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var countMatch = /^\\d+/.exec(value.slice(cursor));
+                        if (!countMatch) continue;
+                        var count = Number(countMatch[0]);
+                        cursor = skipWhitespace(value, cursor + countMatch[0].length);
+                        if (value.charAt(cursor++) !== ",") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var dictionary = readQuoted(value, cursor);
+                        if (!dictionary) continue;
+                        cursor = skipWhitespace(value, dictionary.end);
+                        if (value.slice(cursor, cursor + 6) !== ".split") continue;
+                        cursor = skipWhitespace(value, cursor + 6);
+                        if (value.charAt(cursor++) !== "(") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var separator = readQuoted(value, cursor);
+                        if (!separator || separator.value !== "|") continue;
+                        cursor = skipWhitespace(value, separator.end);
+                        if (value.charAt(cursor++) !== ")") continue;
+                        var callEnd = matchingDelimiter(value, callStart, "(", ")");
+                        if (callEnd < 0) continue;
+                        var evalEnd = skipWhitespace(value, callEnd + 1);
+                        if (value.charAt(evalEnd) !== ")") continue;
+                        return {
+                            start: evalStart,
+                            end: evalEnd + 1,
+                            value: __sky_decode_packer(payload.value, radix, count, dictionary.value)
+                        };
+                    }
+                    return null;
+                }
                 var previous;
                 do {
                     previous = source;
-                    source = source.replace(pattern, function(match, payload, radix, count, dictionary) {
-                        return __sky_decode_packer(literal(payload), radix, count, literal(dictionary));
-                    });
+                    var unpacked = unpackOne(source);
+                    while (unpacked) {
+                        source = source.slice(0, unpacked.start) + unpacked.value + source.slice(unpacked.end);
+                        unpacked = unpackOne(source);
+                    }
                 } while (source !== previous);
                 return source;
             };
