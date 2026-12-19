@@ -68,7 +68,15 @@ internal object PluginRuntime {
                 "settingsKeys=${scraperSettingsMap.keys.sorted().joinToString(",").ifBlank { "none" }}",
         )
 
-        val deadline = TimeSource.Monotonic.markNow() + PLUGIN_SCRAPE_TIMEOUT_MS.milliseconds
+        // SkyStream providers perform a title search, detail lookup, and one or
+        // more extractor requests. Give these network-heavy adapters the full
+        // plugin budget while keeping the tighter timeout for native scrapers.
+        val timeoutMs = if (scraperId.contains(":skystream:")) {
+            PLUGIN_TIMEOUT_MS
+        } else {
+            PLUGIN_SCRAPE_TIMEOUT_MS
+        }
+        val deadline = TimeSource.Monotonic.markNow() + timeoutMs.milliseconds
         val run = detachedScope.async {
             executePluginInternal(
                 code = code,
@@ -83,7 +91,7 @@ internal object PluginRuntime {
         }
         runCatching {
             try {
-                withTimeout(PLUGIN_SCRAPE_TIMEOUT_MS) { run.await() }
+                withTimeout(timeoutMs) { run.await() }
             } finally {
                 run.cancel()
             }
