@@ -2,7 +2,7 @@ name: Build Test IPA
 
 on:
   push:
-    branches: [enhanced]
+    branches: [enhanced, beast-completion]
     paths:
       - '.github/workflows/ios-test-build.yml'
       - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/plugins/**'
