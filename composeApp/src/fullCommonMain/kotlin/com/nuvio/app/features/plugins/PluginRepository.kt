@@ -1158,9 +1158,9 @@ actual object PluginRepository {
             if (typeof globalThis.loadExtractor !== "function") {
                 globalThis.loadExtractor = async function(input, referer) {
                     var startUrl = typeof input === "string" ? input : (input && (input.url || input.link)) || "";
-                    if (!/^https?:\\/\\//i.test(startUrl) && !/^magnet:/i.test(startUrl)) return [];
+                    if (!/^https?:\/\//i.test(startUrl) && !/^magnet:/i.test(startUrl)) return [];
                     var visited = {};
-                    var mediaPattern = /\\.(?:m3u8|mp4|mpd|mkv)(?:[?#]|$)/i;
+                    var mediaPattern = /\.(?:m3u8|mp4|mpd|mkv)(?:[?#]|$)/i;
                     function makeStream(url, pageUrl, label) {
                         return new StreamResult({
                             url: url,
@@ -1188,10 +1188,10 @@ actual object PluginRepository {
                         var sources = [];
                         function addCandidate(value) {
                             if (!value) return;
-                            var candidate = String(value).replace(/\\\\\\\//g, "/").replace(/&amp;/g, "&");
+                            var candidate = String(value).replace(/\\\//g, "/").replace(/&amp;/g, "&");
                             if (candidate.indexOf("//") === 0) candidate = "https:" + candidate;
                             try { candidate = new URL(candidate, pageUrl).href; } catch (error) {}
-                            if (/^https?:\\/\\//i.test(candidate) && mediaPattern.test(candidate) &&
+                            if (/^https?:\/\//i.test(candidate) && mediaPattern.test(candidate) &&
                                 sources.indexOf(candidate) === -1) sources.push(candidate);
                         }
                         function scan(sourceText) {
@@ -1201,15 +1201,11 @@ actual object PluginRepository {
                                     var node = $(this);
                                     addCandidate(node.attr("src") || node.attr("data-src"));
                                 });
-                                $("iframe[src]").each(function() {
-                                    var node = $(this);
-                                    addCandidate(node.attr("src"));
-                                });
                             } catch (error) {}
-                            var expression = /(?:file|src|source|url)\\s*[:=]\\s*["']([^"']+\\.(?:m3u8|mp4|mpd|mkv)(?:\\?[^"']*)?)["']/ig;
+                            var expression = /(?:file|src|source|url)\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4|mpd|mkv)(?:\?[^"']*)?)["']/ig;
                             var match;
                             while ((match = expression.exec(String(sourceText || ""))) !== null) addCandidate(match[1]);
-                            var plain = /https?:\\/\\/[^\\s"'<>\\\\]+\\.(?:m3u8|mp4|mpd|mkv)(?:\\?[^\\s"'<>\\\\]*)?/ig;
+                            var plain = /https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4|mpd|mkv)(?:\?[^\s"'<>\\]*)?/ig;
                             while ((match = plain.exec(String(sourceText || ""))) !== null) addCandidate(match[0]);
                         }
                         scan(page);
