@@ -73,6 +73,24 @@ class SkyStreamUniverseManifestTest {
     }
 
     @Test
+    fun followsTheRenamedTjPluginsRepository() {
+        val oldOwnerUrl = "https://raw.githubusercontent.com/Skywave22/TJ-Plugins/main/repo.json"
+        val repository = SkyStreamUniverseManifest.parseRepository(
+            """{"name":"TJ-Plugins","pluginLists":["https://raw.githubusercontent.com/Skywave22/TJ-Plugins/main/dist/plugins.json"]}""",
+            oldOwnerUrl,
+        )
+
+        assertEquals(
+            "https://raw.githubusercontent.com/TanveerForge/TJ-Plugins/main/repo.json",
+            repository.manifestUrl,
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/TanveerForge/TJ-Plugins/main/dist/plugins.json",
+            repository.pluginLists.single(),
+        )
+    }
+
+    @Test
     fun rejectsUnsafePluginPackageNames() {
         val repository = SkyStreamUniverseManifest.parseRepository(
             """{"name":"Test","pluginLists":["https://example.org/plugins.json"]}""",
