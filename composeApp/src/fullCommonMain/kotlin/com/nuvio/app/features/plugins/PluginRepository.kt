@@ -1249,15 +1249,21 @@ actual object PluginRepository {
                                     pending = null;
                                 }
                             });
+                            // A variant backed by a separate AUDIO rendition is silent when
+                            // played on its own. In that case preserve the master playlist.
+                            if (variants.some(function(variant) {
+                                return variant.audioGroup && separateAudio[variant.audioGroup];
+                            })) return [makeLink(masterUrl, "Auto", 400)];
                             var best = {};
                             variants.forEach(function(variant) {
-                                if (variant.audioGroup && separateAudio[variant.audioGroup]) return;
                                 var key = String(variant.quality);
                                 if (!best[key] || variant.bandwidth > best[key].bandwidth) best[key] = variant;
                             });
                             var split = Object.keys(best).map(function(key) { return best[key]; })
                                 .sort(function(a, b) { return b.quality - a.quality; })
-                                .map(function(variant) { return makeLink(variant.url, "M3U8", variant.quality); });
+                                .map(function(variant) {
+                                    return makeLink(variant.url, String(variant.quality) + "p", variant.quality);
+                                });
                             return [makeLink(masterUrl, "Auto", 400)].concat(split);
                         } catch (error) {
                             try { console.error("[M3u8Helper] getM3U8Qualities failed:", error); } catch (ignored) {}
