@@ -34,7 +34,7 @@ internal object SkyStreamUniverseManifest {
     data class Provider(
         val id: String,
         val name: String,
-        val baseUrl: String,
+        val baseUrl: String?,
     )
 
     data class Plugin(
@@ -152,12 +152,13 @@ internal object SkyStreamUniverseManifest {
     private fun JsonObject.providerList(key: String): List<Provider> =
         (this[key] as? JsonArray)?.mapNotNull { value ->
             val provider = value as? JsonObject ?: return@mapNotNull null
-            val baseUrl = provider.string("baseUrl") ?: return@mapNotNull null
-            val id = provider.string("id") ?: baseUrl
+            // Dynamic providers intentionally omit baseUrl and resolve their
+            // feed from manifest.providerId at runtime.
+            val id = provider.string("id") ?: provider.string("baseUrl") ?: return@mapNotNull null
             Provider(
                 id = id,
                 name = provider.string("name") ?: id,
-                baseUrl = baseUrl,
+                baseUrl = provider.string("baseUrl"),
             )
         } ?: emptyList()
 
