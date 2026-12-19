@@ -1197,6 +1197,8 @@ actual object PluginRepository {
                         var stream = new StreamResult({
                             url: url,
                             source: label || undefined,
+                            name: label || undefined,
+                            referer: pageUrl || undefined,
                             quality: resolvedType === "m3u8" ? "Auto" : undefined,
                             type: resolvedType,
                             headers: pageUrl ? { Referer: pageUrl } : {}
@@ -1575,6 +1577,9 @@ actual object PluginRepository {
                         clearKeys: stream.clearKeys ||
                             (stream.drmKid && stream.drmKey ? { [stream.drmKid]: stream.drmKey } : null) ||
                             (stream.behaviorHints && stream.behaviorHints.clearKeys) || null,
+                        drmKid: stream.drmKid || null,
+                        drmKey: stream.drmKey || null,
+                        licenseUrl: stream.licenseUrl || null,
                         headers: __sky_normalize_headers(stream.headers || {})
                     };
                 });
