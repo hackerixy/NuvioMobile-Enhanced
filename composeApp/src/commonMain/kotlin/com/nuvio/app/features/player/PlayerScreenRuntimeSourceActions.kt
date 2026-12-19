@@ -315,13 +315,6 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     activeStreamSubtitle = stream.streamSubtitle
     activeProviderName = stream.addonName
     activeProviderAddonId = stream.addonId
-    val streamDrm = stream.drmLicenseUrl
-        ?.takeIf { it.isNotBlank() }
-        ?.let { PlaybackDrm(scheme = PlaybackDrmScheme.Widevine, licenseUrl = it) }
-        ?: stream.behaviorHints.clearKeys
-            ?.takeIf { it.isNotBlank() }
-            ?.let { parseKodiDrm("clearkey", it) }
-    PlaybackDrmRegistry.register(url, streamDrm)
     activeStream = stream
     currentStreamBingeGroup = stream.behaviorHints.bingeGroup
     activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints)
@@ -528,6 +521,13 @@ internal fun PlayerScreenRuntime.switchToSource(
     activeStreamFilename = streamPlaybackFilename(stream, url)
     activeProviderName = stream.addonName
     activeProviderAddonId = stream.addonId
+    val streamDrm = stream.drmLicenseUrl
+        ?.takeIf { it.isNotBlank() }
+        ?.let { PlaybackDrm(scheme = PlaybackDrmScheme.Widevine, licenseUrl = it) }
+        ?: stream.behaviorHints.clearKeys
+            ?.takeIf { it.isNotBlank() }
+            ?.let { parseKodiDrm("clearkey", it) }
+    PlaybackDrmRegistry.register(url, streamDrm)
     activeStream = stream
     currentStreamBingeGroup = stream.behaviorHints.bingeGroup
     activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, url)
