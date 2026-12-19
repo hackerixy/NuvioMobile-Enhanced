@@ -766,6 +766,10 @@ actual object PluginRepository {
                         }).join("&");
                         if (!contentType) headers["Content-Type"] = "application/x-www-form-urlencoded";
                     }
+                } else if (body != null && !Object.keys(headers).some(function(name) {
+                    return String(name).toLowerCase() === "content-type";
+                })) {
+                    headers["Content-Type"] = "application/x-www-form-urlencoded";
                 }
                 var response = await fetch(url, {
                     method: "POST",
@@ -792,9 +796,12 @@ actual object PluginRepository {
             };
             globalThis.readPreference = globalThis.getPreference;
             globalThis.setPreference = async function(key, value) {
-                await __plugin_set_preference(String(key), JSON.stringify(value));
+                key = String(key);
+                await __plugin_set_preference(key, JSON.stringify(value));
+                SCRAPER_SETTINGS[key] = value;
                 return true;
             };
+            globalThis.writePreference = globalThis.setPreference;
             globalThis._dartAsyncCall = async function(method, args) {
                 args = args || {};
                 if (method === "get_preference" || method === "get_storage") {
