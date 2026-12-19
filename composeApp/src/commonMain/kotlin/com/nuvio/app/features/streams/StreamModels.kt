@@ -32,6 +32,8 @@ data class StreamItem(
     val streamType: String? = null,
     /** DRM license endpoint supplied by a plugin; retained for DRM-aware playback engines. */
     val drmLicenseUrl: String? = null,
+    /** HTTP headers required when requesting a plugin-provided DRM license. */
+    val drmLicenseHeaders: Map<String, String> = emptyMap(),
     val behaviorHints: StreamBehaviorHints = StreamBehaviorHints(),
     val clientResolve: StreamClientResolve? = null,
     val debridCacheStatus: StreamDebridCacheStatus? = null,
