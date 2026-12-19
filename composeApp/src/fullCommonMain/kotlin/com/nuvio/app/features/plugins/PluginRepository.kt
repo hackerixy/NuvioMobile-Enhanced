@@ -849,8 +849,8 @@ actual object PluginRepository {
                 var title = metadata.title || metadata.name;
                 if (!title) return [];
                 var searchResponse = await new Promise(function(resolve) {
-                    // SkyStream's callback contract is search(query, page, callback).
-                    globalThis.search(title, 1, resolve);
+                    // SkyStream's provider engine invokes search(query, callback).
+                    globalThis.search(title, resolve);
                 });
                 var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
                     ? searchResponse.data : [];
