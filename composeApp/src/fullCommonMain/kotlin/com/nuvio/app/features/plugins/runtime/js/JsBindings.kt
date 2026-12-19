@@ -898,6 +898,40 @@ internal object JsBindings {
             }
         };
 
+        // SkyStream SDK helper: decrypt base64 AES payloads and return UTF-8 text.
+        // The native crypto bridge performs the AES operation; this wrapper only
+        // normalizes the SDK's base64 inputs and WebCrypto-style mode names.
+        function __sky_base64_to_bytes(value) {
+            var encoded = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+            while (encoded.length % 4) encoded += '=';
+            var binary = atob(encoded);
+            var bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            return bytes;
+        }
+        globalThis.crypto.decryptAES = async function(data, key, iv, options) {
+            options = options || {};
+            var requestedMode = String(options.mode || 'cbc').toUpperCase();
+            var mode = requestedMode === 'CBC' || requestedMode === 'AES-CBC'
+                ? 'AES-CBC'
+                : (requestedMode === 'GCM' || requestedMode === 'AES-GCM' ? 'AES-GCM' : '');
+            if (!mode) throw new Error('Unsupported AES mode: ' + requestedMode);
+            var keyBytes = __sky_base64_to_bytes(key);
+            var ivBytes = __sky_base64_to_bytes(iv);
+            var cipherBytes = __sky_base64_to_bytes(data);
+            var cryptoKey = await globalThis.crypto.subtle.importKey(
+                'raw',
+                keyBytes,
+                { name: mode },
+                false,
+                ['decrypt']
+            );
+            var algorithm = { name: mode, iv: ivBytes };
+            if (mode === 'AES-GCM' && options.tagLength) algorithm.tagLength = options.tagLength;
+            var plaintext = await globalThis.crypto.subtle.decrypt(algorithm, cryptoKey, cipherBytes);
+            return new TextDecoder().decode(new Uint8Array(plaintext));
+        };
+
         // WebAssembly placeholder
         globalThis.WebAssembly = {
             instantiate: async function(bufferSource, importObject) {

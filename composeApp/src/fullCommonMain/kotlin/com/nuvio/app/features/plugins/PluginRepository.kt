@@ -904,10 +904,15 @@ actual object PluginRepository {
                     callback = headers;
                     headers = {};
                 }
-                var response = await fetch(url, {
-                    method: "GET",
-                    headers: __sky_normalize_headers(headers)
-                });
+                var options = headers && typeof headers === "object" &&
+                    (Object.prototype.hasOwnProperty.call(headers, "headers") ||
+                     Object.prototype.hasOwnProperty.call(headers, "followRedirects") ||
+                     Object.prototype.hasOwnProperty.call(headers, "redirect")) ? headers : null;
+                var requestHeaders = __sky_normalize_headers(options ? (options.headers || {}) : (headers || {}));
+                var fetchOptions = { method: "GET", headers: requestHeaders };
+                if (options && options.followRedirects === false) fetchOptions.redirect = "manual";
+                else if (options && options.redirect) fetchOptions.redirect = options.redirect;
+                var response = await fetch(url, fetchOptions);
                 var result = __sky_hybrid_response(__sky_response(response, await response.text()));
                 if (typeof callback === "function") callback(result);
                 return result;
@@ -915,6 +920,8 @@ actual object PluginRepository {
             globalThis.http_post = async function(url, headersOrOptions, bodyArgument, callbackArgument) {
                 var headers = {};
                 var body = bodyArgument;
+                var followRedirects = true;
+                var redirectMode = null;
                 var callback = typeof bodyArgument === "function" ? bodyArgument : callbackArgument;
                 if (typeof bodyArgument === "function") body = undefined;
                 if (typeof headersOrOptions === "function") {
@@ -927,6 +934,8 @@ actual object PluginRepository {
                      Object.prototype.hasOwnProperty.call(headersOrOptions, "body"))) {
                     headers = __sky_normalize_headers(headersOrOptions.headers || {});
                     body = headersOrOptions.body;
+                    followRedirects = headersOrOptions.followRedirects !== false;
+                    redirectMode = headersOrOptions.redirect || null;
                 } else if (typeof headersOrOptions === "string" && bodyArgument &&
                     typeof bodyArgument === "object" && typeof bodyArgument !== "function") {
                     // Some legacy plugins pass (url, body, headers) instead of (url, headers, body).
@@ -935,11 +944,14 @@ actual object PluginRepository {
                 } else {
                     headers = __sky_normalize_headers(headersOrOptions || {});
                 }
-                var response = await fetch(url, {
+                var fetchOptions = {
                     method: "POST",
                     headers: headers,
                     body: __sky_form_body(body, headers)
-                });
+                };
+                if (redirectMode) fetchOptions.redirect = redirectMode;
+                else if (!followRedirects) fetchOptions.redirect = "manual";
+                var response = await fetch(url, fetchOptions);
                 var result = __sky_hybrid_response(__sky_response(response, await response.text()));
                 if (typeof callback === "function") callback(result);
                 return result;
@@ -1169,18 +1181,33 @@ actual object PluginRepository {
             // Generic fallback for extractor links when a bundled provider does not
             // ship a host-specific skystream-extractors implementation.
             if (typeof globalThis.loadExtractor !== "function") {
-                globalThis.loadExtractor = async function(input, referer) {
+                globalThis.loadExtractor = async function(input, refererOrCallback, callbackArgument) {
+                    var callback = typeof refererOrCallback === "function" ? refererOrCallback : callbackArgument;
+                    var referer = typeof refererOrCallback === "string" ? refererOrCallback :
+                        (input && typeof input === "object" ? input.referer || "" : "");
                     var startUrl = typeof input === "string" ? input : (input && (input.url || input.link)) || "";
                     if (!/^https?:\/\//i.test(startUrl) && !/^magnet:/i.test(startUrl)) return [];
                     var visited = {};
                     var mediaPattern = /\.(?:m3u8|mp4|mpd|mkv)(?:[?#]|$)/i;
+                    var subtitleTracks = [];
                     function makeStream(url, pageUrl, label) {
-                        return new StreamResult({
+                        var stream = new StreamResult({
                             url: url,
-                            source: label || "SkyStream extractor",
-                            quality: "Auto",
+                            source: label || undefined,
+                            quality: undefined,
                             headers: pageUrl ? { Referer: pageUrl } : {}
                         });
+                        if (subtitleTracks.length) {
+                            stream.subtitles = subtitleTracks.map(function(subtitle) {
+                                return {
+                                    url: subtitle.url,
+                                    language: subtitle.language || subtitle.name || "und",
+                                    name: subtitle.name || null,
+                                    headers: pageUrl ? { Referer: pageUrl } : {}
+                                };
+                            });
+                        }
+                        return stream;
                     }
                     async function resolvePage(pageUrl, parentUrl, depth) {
                         if (!pageUrl || visited[pageUrl] || depth > 2) return [];
@@ -1214,7 +1241,39 @@ actual object PluginRepository {
                                     var node = $(this);
                                     addCandidate(node.attr("src") || node.attr("data-src"));
                                 });
+                                $("track[src][kind='subtitles'], track[src][kind='captions']").each(function() {
+                                    var node = $(this);
+                                    var subtitleUrl = node.attr("src");
+                                    if (!subtitleUrl) return;
+                                    try { subtitleUrl = new URL(subtitleUrl, pageUrl).href; } catch (error) {}
+                                    if (!subtitleTracks.some(function(existing) { return existing.url === subtitleUrl; })) {
+                                        subtitleTracks.push({
+                                            url: subtitleUrl,
+                                            language: node.attr("srclang") || node.attr("label") || "und",
+                                            name: node.attr("label") || node.attr("srclang") || null
+                                        });
+                                    }
+                                });
                             } catch (error) {}
+                            var trackPattern = /<track\b([^>]*)>/ig;
+                            var trackMatch;
+                            while ((trackMatch = trackPattern.exec(String(sourceText || ""))) !== null) {
+                                var attrs = trackMatch[1];
+                                var kindMatch = attrs.match(/\bkind\s*=\s*["']([^"']+)["']/i);
+                                var srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+                                var langMatch = attrs.match(/\bsrclang\s*=\s*["']([^"']+)["']/i);
+                                var labelMatch = attrs.match(/\blabel\s*=\s*["']([^"']+)["']/i);
+                                if (!srcMatch || (kindMatch && !/^(subtitles|captions)$/i.test(kindMatch[1]))) continue;
+                                var trackUrl = srcMatch[1].replace(/&amp;/g, "&");
+                                try { trackUrl = new URL(trackUrl, pageUrl).href; } catch (error) {}
+                                if (!subtitleTracks.some(function(existing) { return existing.url === trackUrl; })) {
+                                    subtitleTracks.push({
+                                        url: trackUrl,
+                                        language: langMatch && langMatch[1] || labelMatch && labelMatch[1] || "und",
+                                        name: labelMatch && labelMatch[1] || langMatch && langMatch[1] || null
+                                    });
+                                }
+                            }
                             var expression = /(?:file|src|source|url)\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4|mpd|mkv)(?:\?[^"']*)?)["']/ig;
                             var match;
                             while ((match = expression.exec(String(sourceText || ""))) !== null) addCandidate(match[1]);
@@ -1241,7 +1300,13 @@ actual object PluginRepository {
                         }
                         return results;
                     }
-                    return resolvePage(startUrl, referer || "", 0);
+                    var resolvedStreams = await resolvePage(startUrl, referer || "", 0);
+                    if (typeof callback === "function") {
+                        resolvedStreams.forEach(function(stream) {
+                            try { callback(stream); } catch (error) {}
+                        });
+                    }
+                    return resolvedStreams;
                 };
             }
             $source
@@ -1352,7 +1417,7 @@ actual object PluginRepository {
                                 .map(function(subtitle) {
                                     return {
                                         url: subtitle.url,
-                                        language: subtitle.language || subtitle.lang || subtitle.label || "und",
+                                        language: subtitle.language || subtitle.lang || subtitle.label || subtitle.name || "und",
                                         name: subtitle.name || subtitle.label || null,
                                         headers: __sky_normalize_headers(subtitle.headers || stream.headers || {})
                                     };
