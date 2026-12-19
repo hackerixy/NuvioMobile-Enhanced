@@ -686,7 +686,13 @@ actual object PluginRepository {
                 val source = listOf(bundledPath, sourcePath).firstNotNullOfOrNull { candidate ->
                     runCatching {
                         httpGetText("https://raw.githubusercontent.com/$owner/$repository/$branch/$candidate")
-                    }.getOrNull()
+                    }.getOrNull()?.takeIf { content ->
+                        val trimmed = content.trimStart()
+                        content.isNotBlank() &&
+                            !trimmed.startsWith("404", ignoreCase = true) &&
+                            !trimmed.startsWith("Not Found", ignoreCase = true) &&
+                            !trimmed.startsWith("{\"message\"", ignoreCase = true)
+                    }
                 } ?: continue
                 resolved[listedPackage] = source
             }
