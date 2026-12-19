@@ -43,6 +43,37 @@ class SkyStreamDrmMappingTest {
     }
 
     @Test
+    fun `plugin proxy request and response headers survive stream mapping`() {
+        val scraper = PluginScraper(
+            id = "proxy-test",
+            repositoryUrl = "https://example.com/repo.json",
+            name = "Proxy Test",
+            description = "",
+            version = "1",
+            filename = "plugin.js",
+            supportedTypes = listOf("movie"),
+            enabled = true,
+            manifestEnabled = true,
+            code = "",
+        )
+        val stream = PluginRuntimeResult(
+            title = "Proxy stream",
+            url = "https://cdn.example.com/video.m3u8",
+            proxyRequestHeaders = mapOf("Referer" to "https://origin.example.com"),
+            proxyResponseHeaders = mapOf("Access-Control-Allow-Origin" to "*"),
+        ).toStreamItem(scraper)
+
+        assertEquals(
+            mapOf("Referer" to "https://origin.example.com"),
+            stream.behaviorHints.proxyHeaders?.request,
+        )
+        assertEquals(
+            mapOf("Access-Control-Allow-Origin" to "*"),
+            stream.behaviorHints.proxyHeaders?.response,
+        )
+    }
+
+    @Test
     fun `plugin widevine license endpoint builds playback drm configuration`() {
         val drm = parseKodiDrm(
             licenseType = "widevine",
