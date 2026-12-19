@@ -52,6 +52,7 @@ class SkyStreamUniverseManifestTest {
                   "baseUrl": "https://4khdhub.one",
                   "domains": [{"name":"mirror","url":"https://mirror.example"}],
                   "hasSettings": true,
+                  "providers": [{"id":"anime","name":"Anime","baseUrl":"https://torrentio.strem.fun/providers=nyaasi"}],
                   "languages": ["en"],
                   "categories": ["Movie", "TvSeries"],
                   "url": "https://example.org/dist/dev.akash.stars.4khd.sky"
@@ -66,6 +67,8 @@ class SkyStreamUniverseManifestTest {
         assertEquals("https://4khdhub.one", plugins.single().baseUrl)
         assertEquals(listOf("https://mirror.example"), plugins.single().domains)
         assertEquals(true, plugins.single().hasSettings)
+        assertEquals("anime", plugins.single().providers.single().id)
+        assertEquals("https://torrentio.strem.fun/providers=nyaasi", plugins.single().providers.single().baseUrl)
         assertEquals("Stars", plugins.single().repositoryName)
     }
 
