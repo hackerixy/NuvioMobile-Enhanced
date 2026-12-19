@@ -30,6 +30,8 @@ data class StreamItem(
     val addonId: String,
     val addonLogo: String? = null,
     val streamType: String? = null,
+    /** DRM license endpoint supplied by a plugin; retained for DRM-aware playback engines. */
+    val drmLicenseUrl: String? = null,
     val behaviorHints: StreamBehaviorHints = StreamBehaviorHints(),
     val clientResolve: StreamClientResolve? = null,
     val debridCacheStatus: StreamDebridCacheStatus? = null,
