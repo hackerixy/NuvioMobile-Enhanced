@@ -1217,8 +1217,12 @@ actual object PluginRepository {
                                 return { name: name, source: "M3u8Helper", url: url, quality: quality,
                                     type: "m3u8", headers: headers || {} };
                             }
-                            if (!lines.some(function(line) { return line.indexOf("#EXT-X-STREAM-INF") === 0; })) {
-                                return [makeLink(masterUrl, "M3U8", 400)];
+                            var hasVariants = lines.some(function(line) { return line.indexOf("#EXT-X-STREAM-INF") === 0; });
+                            var hasIFrameVariants = lines.some(function(line) {
+                                return line.indexOf("#EXT-X-I-FRAME-STREAM-INF") === 0;
+                            });
+                            if (!hasVariants) {
+                                return hasIFrameVariants ? [] : [makeLink(masterUrl, "M3U8", 400)];
                             }
                             var separateAudio = {};
                             lines.forEach(function(line) {
