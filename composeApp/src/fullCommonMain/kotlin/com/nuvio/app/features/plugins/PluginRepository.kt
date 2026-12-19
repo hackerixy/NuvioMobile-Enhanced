@@ -1191,11 +1191,14 @@ actual object PluginRepository {
                     var mediaPattern = /\.(?:m3u8|mp4|mpd|mkv)(?:[?#]|$)/i;
                     var subtitleTracks = [];
                     function makeStream(url, pageUrl, label, type) {
+                        var resolvedType = /\.m3u8(?:[?#]|$)/i.test(url)
+                            ? "m3u8"
+                            : (/\.mpd(?:[?#]|$)/i.test(url) ? "dash" : (type || "video"));
                         var stream = new StreamResult({
                             url: url,
                             source: label || undefined,
-                            quality: (type === "m3u8" || (!type && /\.m3u8(?:[?#]|$)/i.test(url))) ? "Auto" : undefined,
-                            type: type || (/\.m3u8(?:[?#]|$)/i.test(url) ? "m3u8" : (/\.mpd(?:[?#]|$)/i.test(url) ? "dash" : "video")),
+                            quality: resolvedType === "m3u8" ? "Auto" : undefined,
+                            type: resolvedType,
                             headers: pageUrl ? { Referer: pageUrl } : {}
                         });
                         if (subtitleTracks.length) {
