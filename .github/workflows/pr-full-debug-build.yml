@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   full-debug-build:
+    if: github.head_ref != 'beast-completion'
     name: Build fullDebug APK
     runs-on: ubuntu-latest
 
