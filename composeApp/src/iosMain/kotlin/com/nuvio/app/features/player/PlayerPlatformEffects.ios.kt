@@ -20,7 +20,6 @@ import platform.UIKit.UIApplicationWillResignActiveNotification
 import platform.UIKit.UIApplicationState
 import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UIDevice
-import platform.UIKit.UIUserInterfaceIdiomPhone
 import platform.UIKit.UIScreen
 import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIWindowScene
@@ -68,7 +67,7 @@ actual fun LockPlayerToLandscape() {
 
 @Composable
 actual fun rememberPlayerOrientationToggleSupported(): Boolean =
-    remember { UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone }
+    remember { true }
 
 @Composable
 actual fun FullscreenPlayerDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
