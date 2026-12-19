@@ -578,26 +578,40 @@ actual object PluginRepository {
                 log.w { "Skipping SkyStream plugin ${plugin.packageName}: no compatible plugin.js source found" }
                 return@flatMap emptyList()
             }
-            val variants = plugin.providers.ifEmpty {
-                listOf(
+            val variants = when {
+                plugin.providers.isNotEmpty() -> plugin.providers
+                plugin.domains.isNotEmpty() -> plugin.domains.mapIndexed { index, domain ->
+                    val domainName = domain.substringAfter("://").substringBefore('/').removePrefix("www.")
+                    SkyStreamUniverseManifest.Provider(
+                        id = "domain-$index",
+                        name = domainName.ifBlank { "Mirror ${index + 1}" },
+                        baseUrl = domain,
+                    )
+                }
+                else -> listOf(
                     SkyStreamUniverseManifest.Provider(
                         id = "default",
                         name = plugin.name,
-                        baseUrl = plugin.baseUrl.orEmpty(),
+                        baseUrl = plugin.baseUrl,
                     ),
                 )
             }
             variants.mapNotNull { provider ->
                 runCatching {
-                    val variantPlugin = plugin.copy(baseUrl = provider.baseUrl)
-                    val displayName = if (plugin.providers.isEmpty()) {
-                        plugin.name
-                    } else {
+                    val variantBaseUrl = provider.baseUrl ?: plugin.baseUrl.orEmpty()
+                    val variantPlugin = plugin.copy(baseUrl = variantBaseUrl)
+                    val hasVariants = plugin.providers.isNotEmpty() || plugin.domains.isNotEmpty()
+                    val displayName = if (hasVariants) {
                         "${plugin.name} · ${provider.name}"
+                    } else {
+                        plugin.name
                     }
-                    val code = buildSkyStreamAdapter(source, variantPlugin, displayName)
+                    val dynamicProviderId = provider.id.takeIf {
+                        plugin.providers.isNotEmpty() && provider.baseUrl.isNullOrBlank()
+                    }
+                    val code = buildSkyStreamAdapter(source, variantPlugin, displayName, dynamicProviderId)
                     val scraperHasSettings = plugin.hasSettings ||
-                        Regex("""globalThis\s*\.\s*getSettings\s*=""").containsMatchIn(source)
+                        Regex("""(?:globalThis\s*\.\s*getSettings\s*=|(?:async\s+)?function\s+getSettings\s*\(|(?:const|let|var)\s+getSettings\s*=|registerSettings\s*\()""").containsMatchIn(source)
                     val scraperId = "${manifestUrl.lowercase()}:skystream:${plugin.packageName}:${provider.id}"
                     PluginStorage.saveScraperCode(
                         profileId = storageProfileId,
@@ -803,6 +817,7 @@ actual object PluginRepository {
         source: String,
         plugin: SkyStreamUniverseManifest.Plugin,
         displayName: String,
+        providerId: String? = null,
     ): String {
         val manifestJson = kotlinx.serialization.json.buildJsonObject {
             put("baseUrl", plugin.baseUrl ?: "")
@@ -811,13 +826,13 @@ actual object PluginRepository {
             ))
             put("packageName", plugin.packageName)
             put("name", displayName)
-            put("providerId", plugin.providers.firstOrNull { it.baseUrl == plugin.baseUrl }?.id ?: "default")
+            providerId?.let { put("providerId", it) }
             put("providers", kotlinx.serialization.json.JsonArray(
                 plugin.providers.map { provider ->
                     kotlinx.serialization.json.buildJsonObject {
                         put("id", provider.id)
                         put("name", provider.name)
-                        put("baseUrl", provider.baseUrl)
+                        provider.baseUrl?.let { put("baseUrl", it) }
                     }
                 },
             ))
