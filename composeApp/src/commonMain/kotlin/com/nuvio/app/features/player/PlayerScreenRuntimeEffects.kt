@@ -250,6 +250,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         subtitleAutoSyncState = SubtitleAutoSyncUiState()
     }
 
+    LaunchedEffect(playerController, profileId) {
+        val controller = playerController ?: return@LaunchedEffect
+        if (!isLiveTvPlayback && !isPartySynced) controller.setPlaybackSpeed(loadRememberedSpeed(profileId))
+    }
+
     LaunchedEffect(playerController, subtitleDelayMs) {
         playerController?.setSubtitleDelayMs(subtitleDelayMs)
     }
