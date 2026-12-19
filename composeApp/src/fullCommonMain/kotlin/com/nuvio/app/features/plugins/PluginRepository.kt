@@ -896,6 +896,18 @@ actual object PluginRepository {
                 });
                 return output;
             }
+            function __sky_merge_headers(base, overrides) {
+                var merged = __sky_normalize_headers(base || {});
+                var next = __sky_normalize_headers(overrides || {});
+                Object.keys(next).forEach(function(name) {
+                    var existing = Object.keys(merged).find(function(key) {
+                        return key.toLowerCase() === name.toLowerCase();
+                    });
+                    if (existing) delete merged[existing];
+                    merged[name] = next[name];
+                });
+                return merged;
+            }
             function __sky_base64_utf8(value) {
                 var binary = atob(String(value || ""));
                 var encoded = "";
@@ -931,7 +943,7 @@ actual object PluginRepository {
                             if (config && typeof config.url === "string" && /^https?:\/\//i.test(config.url)) {
                                 url = config.url;
                                 if (config.headers && typeof config.headers === "object") {
-                                    headers = __sky_normalize_headers(config.headers);
+                                    headers = __sky_merge_headers(headers, config.headers);
                                 }
                             }
                         } catch (_) {}
