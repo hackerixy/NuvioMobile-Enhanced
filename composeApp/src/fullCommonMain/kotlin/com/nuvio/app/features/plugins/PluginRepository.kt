@@ -820,7 +820,22 @@ actual object PluginRepository {
             };
             $source
             if (typeof globalThis.getSettings === "function") {
-                globalThis.onSettings = globalThis.getSettings;
+                globalThis.onSettings = async function() {
+                    var layout = await globalThis.getSettings();
+                    if (!Array.isArray(layout)) return [];
+                    return layout.map(function(field) {
+                        field = field || {};
+                        var normalized = Object.assign({}, field);
+                        normalized.label = field.label || field.title || field.name || field.key || "";
+                        if (field.type === "password") {
+                            normalized.type = "text";
+                            normalized.isPassword = true;
+                        } else if (field.type === "boolean" || field.type === "switch") {
+                            normalized.type = "toggle";
+                        }
+                        return normalized;
+                    });
+                };
             }
             globalThis.getStreams = async function(tmdbId, mediaType, season, episode) {
                 var key = __get_tmdb_api_key();
