@@ -584,7 +584,7 @@ actual object PluginRepository {
                     }
                     val code = buildSkyStreamAdapter(source, variantPlugin, displayName)
                     val scraperHasSettings = plugin.hasSettings ||
-                        Regex("""globalThis\\s*\\.\\s*getSettings\\s*=""").containsMatchIn(source)
+                        Regex("""globalThis\s*\.\s*getSettings\s*=""").containsMatchIn(source)
                     val scraperId = "${manifestUrl.lowercase()}:skystream:${plugin.packageName}:${provider.id}"
                     PluginStorage.saveScraperCode(
                         profileId = storageProfileId,
