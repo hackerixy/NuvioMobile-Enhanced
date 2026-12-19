@@ -674,6 +674,9 @@ actual object PluginRepository {
     ): String {
         val manifestJson = kotlinx.serialization.json.buildJsonObject {
             put("baseUrl", plugin.baseUrl ?: "")
+            put("domains", kotlinx.serialization.json.JsonArray(
+                plugin.domains.map { kotlinx.serialization.json.JsonPrimitive(it) },
+            ))
             put("packageName", plugin.packageName)
             put("name", plugin.name)
         }.toString()
