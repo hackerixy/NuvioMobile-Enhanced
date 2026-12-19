@@ -559,43 +559,63 @@ actual object PluginRepository {
 
         require(discovered.isNotEmpty()) { "SkyStream repository contains no plugins" }
         val pluginSources = fetchSkyStreamPluginSources(discovered.values.toList())
-        val scrapers = discovered.values.mapNotNull { plugin ->
-            runCatching {
-                val source = pluginSources[plugin.packageName]
-                    ?: error("No compatible plugin.js source found for ${plugin.packageName}")
-                val code = buildSkyStreamAdapter(source, plugin)
-                val scraperId = "${manifestUrl.lowercase()}:skystream:${plugin.packageName}"
-                PluginStorage.saveScraperCode(
-                    profileId = storageProfileId,
-                    scraperId = scraperId,
-                    code = code,
-                    overwrite = true,
+        val scrapers = discovered.values.flatMap { plugin ->
+            val source = pluginSources[plugin.packageName]
+            if (source == null) {
+                log.w { "Skipping SkyStream plugin ${plugin.packageName}: no compatible plugin.js source found" }
+                return@flatMap emptyList()
+            }
+            val variants = plugin.providers.ifEmpty {
+                listOf(
+                    SkyStreamUniverseManifest.Provider(
+                        id = "default",
+                        name = plugin.name,
+                        baseUrl = plugin.baseUrl.orEmpty(),
+                    ),
                 )
-                val previous = previousScrapers[scraperId]
-                val categories = plugin.categories.map { category ->
-                    when (category.lowercase()) {
-                        "movie", "movies" -> "movie"
-                        "tvseries", "series", "show" -> "tv"
-                        else -> category.lowercase()
+            }
+            variants.mapNotNull { provider ->
+                runCatching {
+                    val variantPlugin = plugin.copy(baseUrl = provider.baseUrl)
+                    val displayName = if (plugin.providers.isEmpty()) {
+                        plugin.name
+                    } else {
+                        "${plugin.name} · ${provider.name}"
                     }
-                }.filter { it == "movie" || it == "tv" }.distinct().ifEmpty { listOf("movie", "tv") }
-                PluginScraper(
-                    id = scraperId,
-                    repositoryUrl = manifestUrl,
-                    name = plugin.name,
-                    description = plugin.description.orEmpty(),
-                    version = plugin.version ?: "1",
-                    filename = plugin.packageUrl,
-                    supportedTypes = categories,
-                    enabled = previous?.enabled ?: true,
-                    manifestEnabled = true,
-                    hasSettings = plugin.hasSettings,
-                    contentLanguage = plugin.languages,
-                    code = code,
-                )
-            }.onFailure { error ->
-                log.w { "Skipping SkyStream plugin ${plugin.packageName}: ${error.message}" }
-            }.getOrNull()
+                    val code = buildSkyStreamAdapter(source, variantPlugin, displayName)
+                    val scraperId = "${manifestUrl.lowercase()}:skystream:${plugin.packageName}:${provider.id}"
+                    PluginStorage.saveScraperCode(
+                        profileId = storageProfileId,
+                        scraperId = scraperId,
+                        code = code,
+                        overwrite = true,
+                    )
+                    val previous = previousScrapers[scraperId]
+                    val categories = plugin.categories.map { category ->
+                        when (category.lowercase()) {
+                            "movie", "movies" -> "movie"
+                            "tvseries", "series", "show" -> "tv"
+                            else -> category.lowercase()
+                        }
+                    }.filter { it == "movie" || it == "tv" }.distinct().ifEmpty { listOf("movie", "tv") }
+                    PluginScraper(
+                        id = scraperId,
+                        repositoryUrl = manifestUrl,
+                        name = displayName,
+                        description = plugin.description.orEmpty(),
+                        version = plugin.version ?: "1",
+                        filename = plugin.packageUrl,
+                        supportedTypes = categories,
+                        enabled = previous?.enabled ?: true,
+                        manifestEnabled = true,
+                        hasSettings = plugin.hasSettings,
+                        contentLanguage = plugin.languages,
+                        code = code,
+                    )
+                }.onFailure { error ->
+                    log.w { "Skipping SkyStream provider ${plugin.packageName}/${provider.id}: ${error.message}" }
+                }.getOrNull()
+            }
         }
 
         require(scrapers.isNotEmpty()) {
@@ -671,6 +691,7 @@ actual object PluginRepository {
     private fun buildSkyStreamAdapter(
         source: String,
         plugin: SkyStreamUniverseManifest.Plugin,
+        displayName: String,
     ): String {
         val manifestJson = kotlinx.serialization.json.buildJsonObject {
             put("baseUrl", plugin.baseUrl ?: "")
@@ -678,7 +699,17 @@ actual object PluginRepository {
                 plugin.domains.map { kotlinx.serialization.json.JsonPrimitive(it) },
             ))
             put("packageName", plugin.packageName)
-            put("name", plugin.name)
+            put("name", displayName)
+            put("providerId", plugin.providers.firstOrNull { it.baseUrl == plugin.baseUrl }?.id ?: "default")
+            put("providers", kotlinx.serialization.json.JsonArray(
+                plugin.providers.map { provider ->
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("id", provider.id)
+                        put("name", provider.name)
+                        put("baseUrl", provider.baseUrl)
+                    }
+                },
+            ))
         }.toString()
         val pluginNameJson = kotlinx.serialization.json.JsonPrimitive(plugin.name).toString()
         return """
