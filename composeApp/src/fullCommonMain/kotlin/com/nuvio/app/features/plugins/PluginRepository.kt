@@ -1705,7 +1705,15 @@ actual object PluginRepository {
                         drmKid: stream.drmKid || null,
                         drmKey: stream.drmKey || null,
                         licenseUrl: stream.licenseUrl || null,
-                        headers: __sky_normalize_headers(stream.headers || {})
+                        headers: __sky_normalize_headers(stream.headers || {}),
+                        behaviorHints: {
+                            proxyHeaders: stream.behaviorHints && stream.behaviorHints.proxyHeaders
+                                ? {
+                                    request: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.request || {}),
+                                    response: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.response || {})
+                                }
+                                : null
+                        }
                     };
                 });
             };
