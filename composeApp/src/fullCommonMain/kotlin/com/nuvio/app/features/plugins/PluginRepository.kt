@@ -1190,11 +1190,15 @@ actual object PluginRepository {
                     var visited = {};
                     var mediaPattern = /\.(?:m3u8|mp4|mpd|mkv)(?:[?#]|$)/i;
                     var subtitleTracks = [];
-                    function makeStream(url, pageUrl, label) {
+                    function makeStream(url, pageUrl, label, type) {
+                        var resolvedType = /\.m3u8(?:[?#]|$)/i.test(url)
+                            ? "m3u8"
+                            : (/\.mpd(?:[?#]|$)/i.test(url) ? "dash" : (type || "video"));
                         var stream = new StreamResult({
                             url: url,
                             source: label || undefined,
-                            quality: undefined,
+                            quality: resolvedType === "m3u8" ? "Auto" : undefined,
+                            type: resolvedType,
                             headers: pageUrl ? { Referer: pageUrl } : {}
                         });
                         if (subtitleTracks.length) {
@@ -1209,12 +1213,157 @@ actual object PluginRepository {
                         }
                         return stream;
                     }
+                    function addSubtitleTracks(sourceText, pageUrl) {
+                        var trackPattern = /<track\b([^>]*)>/ig;
+                        var trackMatch;
+                        while ((trackMatch = trackPattern.exec(String(sourceText || ""))) !== null) {
+                            var attrs = trackMatch[1];
+                            var kindMatch = attrs.match(/\bkind\s*=\s*["']([^"']+)["']/i);
+                            var srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+                            var langMatch = attrs.match(/\bsrclang\s*=\s*["']([^"']+)["']/i);
+                            var labelMatch = attrs.match(/\blabel\s*=\s*["']([^"']+)["']/i);
+                            if (!srcMatch || (kindMatch && !/^(subtitles|captions)$/i.test(kindMatch[1]))) continue;
+                            var trackUrl = srcMatch[1].replace(/&amp;/g, "&");
+                            try { trackUrl = new URL(trackUrl, pageUrl).href; } catch (error) {}
+                            if (!subtitleTracks.some(function(existing) { return existing.url === trackUrl; })) {
+                                subtitleTracks.push({
+                                    url: trackUrl,
+                                    language: langMatch && langMatch[1] || labelMatch && labelMatch[1] || "und",
+                                    name: labelMatch && labelMatch[1] || langMatch && langMatch[1] || null
+                                });
+                            }
+                        }
+                    }
+                    async function resolveKnownExtractor(pageUrl, parentUrl) {
+                        var host = "";
+                        try { host = new URL(pageUrl).hostname.toLowerCase(); } catch (error) {}
+                        var origin = "";
+                        try { origin = new URL(pageUrl).origin; } catch (error) {}
+                        var response;
+                        var body = "";
+                        var requestHeaders = parentUrl ? { Referer: parentUrl } : {};
+                        if (host.indexOf("pixeldrain") !== -1) {
+                            var pixelMatch = /\/u\/([^/?#]+)/i.exec(pageUrl);
+                            var pixelId = pixelMatch ? pixelMatch[1] : "";
+                            var pixelUrl = pixelId ? origin + "/api/file/" + pixelId + "?download" : pageUrl;
+                            return [makeStream(pixelUrl, pageUrl, "PixelDrain", "video")];
+                        }
+                        if (host.indexOf("hubcloud") !== -1) {
+                            response = await http_get(pageUrl, requestHeaders);
+                            if (!response || response.status !== 200) return [];
+                            body = response.body || "";
+                            addSubtitleTracks(body, pageUrl);
+                            var finalBody = body;
+                            try {
+                                var downloadButtons = await parse_html(body, "a#download", "href");
+                                if (downloadButtons && downloadButtons[0] && downloadButtons[0].attr) {
+                                    var nextUrl = new URL(downloadButtons[0].attr, pageUrl).href;
+                                    var nextResponse = await http_get(nextUrl, { Referer: pageUrl });
+                                    if (nextResponse && nextResponse.status === 200) finalBody = nextResponse.body || "";
+                                }
+                            } catch (error) {}
+                            var hubLinks = [];
+                            try { hubLinks = await parse_html(finalBody, "a.btn", "href"); } catch (error) {}
+                            return (hubLinks || []).filter(function(link) {
+                                return link && link.attr && link.attr.indexOf("winexch") === -1 &&
+                                    link.attr.indexOf("tinyurl") === -1 && link.attr.charAt(0) !== "/";
+                            }).map(function(link) {
+                                var label = String(link.text || "HubCloud Server")
+                                    .replace("Download", "").replace(/[\[\]]/g, "").trim() || "HubCloud";
+                                return makeStream(link.attr, origin, label, "video");
+                            });
+                        }
+                        if (host.indexOf("mixdrop") !== -1) {
+                            response = await http_get(pageUrl, requestHeaders);
+                            if (!response || response.status !== 200) return [];
+                            body = response.body || "";
+                            addSubtitleTracks(body, pageUrl);
+                            var unpacked = globalThis.getAndUnpack(body);
+                            var mixMatch = /wurl\s*=\s*["'](https?:[^"']+)["']/i.exec(unpacked) ||
+                                /wurl\s*=\s*["'](\/\/[^"']+)["']/i.exec(unpacked);
+                            if (!mixMatch) return [];
+                            var mixUrl = mixMatch[1].replace(/\\\//g, "/");
+                            if (mixUrl.indexOf("//") === 0) mixUrl = "https:" + mixUrl;
+                            return [makeStream(mixUrl, "https://mixdrop.co", "MixDrop", "video")];
+                        }
+                        if (host.indexOf("voe") !== -1) {
+                            response = await http_get(pageUrl, requestHeaders);
+                            if (!response || response.status !== 200) return [];
+                            body = response.body || "";
+                            addSubtitleTracks(body, pageUrl);
+                            var voeMatch = /'hls'\s*:\s*'([^']+)'/i.exec(body) ||
+                                /"hls"\s*:\s*"([^"]+)"/i.exec(body) ||
+                                /\bhls\s*:\s*["']([^"']+)["']/i.exec(body);
+                            if (!voeMatch) return [];
+                            var voeUrl = voeMatch[1].replace(/\\\//g, "/").replace(/&amp;/g, "&");
+                            return [makeStream(voeUrl, "https://voe.sx", "Voe", "m3u8")];
+                        }
+                        if (host.indexOf("streamtape") !== -1 || host.indexOf("strtape") !== -1) {
+                            response = await http_get(pageUrl, requestHeaders);
+                            if (!response || response.status !== 200) return [];
+                            body = response.body || "";
+                            addSubtitleTracks(body, pageUrl);
+                            var innerHtml = "";
+                            try {
+                                var robotNodes = await parse_html(body, "#norobotlink", "innerHTML");
+                                if (robotNodes && robotNodes[0]) innerHtml = robotNodes[0].html || robotNodes[0].innerHTML || "";
+                            } catch (error) {}
+                            var part2 = /innerHTML\s*=\s*['"]([^'"]+)['"]\s*\+\s*\(['"]([^'"]+)['"]/i.exec(body);
+                            var part1 = /['"]([^'"]+)['"]/.exec(innerHtml);
+                            var tapeUrl = part2 ? "https:" + part2[1] + part2[2] : (part1 ? "https:" + part1[1] : "");
+                            tapeUrl = tapeUrl.replace(/&amp;/g, "&");
+                            if (tapeUrl.indexOf("https://") !== 0 && tapeUrl.indexOf("http://") !== 0) {
+                                if (tapeUrl.indexOf("https:/") === 0) {
+                                    tapeUrl = "https://streamtape.com/" + tapeUrl.slice("https:/".length).replace(/^\/+/, "");
+                                } else if (tapeUrl.charAt(0) === "/") {
+                                    tapeUrl = "https://streamtape.com" + tapeUrl;
+                                }
+                            }
+                            if (!tapeUrl || tapeUrl === "https:") return [];
+                            return [makeStream(tapeUrl, "https://streamtape.com", "StreamTape", "video")];
+                        }
+                        if (host.indexOf("filemoon") !== -1) {
+                            response = await http_get(pageUrl, requestHeaders);
+                            if (!response || response.status !== 200) return [];
+                            body = response.body || "";
+                            addSubtitleTracks(body, pageUrl);
+                            if (body.indexOf("p,a,c,k,e,d") !== -1) body = globalThis.getAndUnpack(body);
+                            var fileMatch = /file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/i.exec(body);
+                            if (!fileMatch) return [];
+                            return [makeStream(fileMatch[1], "https://filemoon.sx", "Filemoon", "m3u8")];
+                        }
+                        if (/dood|doodstream/.test(host)) {
+                            response = await http_get(pageUrl, requestHeaders);
+                            if (!response || response.status !== 200) return [];
+                            body = response.body || "";
+                            addSubtitleTracks(body, pageUrl);
+                            var md5Match = /\/pass_md5\/[^'"]*/i.exec(body);
+                            if (!md5Match) return [];
+                            var md5Url = new URL(md5Match[0], pageUrl).href;
+                            var md5Response = await http_get(md5Url, { Referer: pageUrl });
+                            if (!md5Response || md5Response.status !== 200 || !md5Response.body) return [];
+                            var tokenMatch = /token=([^&]+)/i.exec(md5Url);
+                            var token = tokenMatch ? tokenMatch[1] : "";
+                            var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+                            var randomToken = "";
+                            for (var randomIndex = 0; randomIndex < 10; randomIndex++) {
+                                randomToken += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+                            }
+                            var doodUrl = md5Response.body + randomToken + "?token=" + token + "&expiry=" + Date.now();
+                            return [makeStream(doodUrl, pageUrl, "DoodStream", "video")];
+                        }
+                        return [];
+                    }
                     async function resolvePage(pageUrl, parentUrl, depth) {
                         if (!pageUrl || visited[pageUrl] || depth > 2) return [];
                         visited[pageUrl] = true;
                         if (/^magnet:/i.test(pageUrl) || mediaPattern.test(pageUrl)) {
                             return [makeStream(pageUrl, parentUrl || referer, "Direct media")];
                         }
+                        try {
+                            var knownStreams = await resolveKnownExtractor(pageUrl, parentUrl || referer);
+                            if (knownStreams && knownStreams.length) return knownStreams;
+                        } catch (error) {}
                         var response;
                         try {
                             response = await fetch(pageUrl, {
