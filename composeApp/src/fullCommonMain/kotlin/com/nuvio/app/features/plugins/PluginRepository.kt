@@ -1323,8 +1323,15 @@ actual object PluginRepository {
                 var current = __sky_payload(value);
                 if (Array.isArray(current)) return current;
                 if (!current || typeof current !== "object") return [];
+                // Some Universe extractors return one playable source instead of
+                // wrapping it in an array; retain that source rather than dropping it.
+                if (current.url || current.link || current.file || current.src) return [current];
                 for (var i = 0; i < keys.length; i++) {
                     if (Array.isArray(current[keys[i]])) return current[keys[i]];
+                    if (current[keys[i]] && typeof current[keys[i]] === "object") {
+                        var nested = current[keys[i]];
+                        if (nested.url || nested.link || nested.file || nested.src) return [nested];
+                    }
                 }
                 return [];
             }
@@ -1838,15 +1845,15 @@ actual object PluginRepository {
                         "?api_key=" + encodeURIComponent(key)
                     );
                 }
-                if (!metadataResponse.ok) { console.warn("SkyStream metadata request failed", metadataResponse.status); return []; }
+                if (!metadataResponse.ok) throw new Error("TMDB metadata request failed (" + metadataResponse.status + ")");
                 var metadata = await metadataResponse.json();
-                var title = metadata.title || metadata.name;
-                if (!title) { console.warn("SkyStream metadata has no title"); return []; }
+                var title = metadata.title || metadata.name || metadata.original_title || metadata.original_name;
+                if (!title) throw new Error("TMDB metadata response did not contain a title");
                 var searchArgs = globalThis.search.length >= 2 ? [title, 1] : [title];
                 var searchResponse = await __sky_invoke(globalThis.search, searchArgs);
                 var candidates = __sky_items(searchResponse, ["results", "items", "list", "providers", "titles"]);
 
-                if (!candidates.length) { console.warn("SkyStream search returned no candidates", requestedType); return []; }
+                if (!candidates.length) throw new Error("SkyStream search returned no title candidates for: " + title);
                 function normalizeTitle(value) {
                     return String(value || "").toLowerCase().replace(/[^a-z0-9\u0080-\uFFFF]+/g, "");
                 }
@@ -1855,7 +1862,7 @@ actual object PluginRepository {
                 var releaseDate = metadata.release_date || metadata.first_air_date || "";
                 var releaseYear = String(releaseDate).slice(0, 4);
                 var rankedCandidates = candidates.map(function(candidate) {
-                    var candidateTitle = normalizeTitle(candidate.title || candidate.name || candidate.originalTitle);
+                    var candidateTitle = normalizeTitle(candidate.title || candidate.name || candidate.originalTitle || candidate.original_title || candidate.label);
                     var score = 0;
                     if (candidateTitle === normalizedTitle) score = 100;
                     else if (candidateTitle && normalizedTitle &&
@@ -1864,22 +1871,33 @@ actual object PluginRepository {
                     if (releaseYear && candidateYear && candidateYear !== releaseYear) score -= 20;
                     return { candidate: candidate, score: score };
                 }).sort(function(left, right) { return right.score - left.score; });
-                var item = rankedCandidates.length && rankedCandidates[0].score >= 45
+                // Search endpoints commonly return one exact result without a
+                // comparable title field; in that case the sole result is the
+                // best available match and should not be discarded.
+                var item = rankedCandidates.length && (rankedCandidates[0].score >= 45 || candidates.length === 1)
                     ? rankedCandidates[0].candidate : null;
                 var itemUrl = item && (item.url || item.link || item.href || item.detailUrl || item.detail_url);
-                if (!item || !itemUrl) { console.warn("SkyStream search found no matching title URL", candidates.length); return []; }
+                if (!item || !itemUrl) throw new Error("SkyStream search returned results, but no matching title detail URL was found");
                 var detailResponse = await __sky_invoke(globalThis.load, [itemUrl]);
                 var detail = __sky_payload(detailResponse);
                 if (Array.isArray(detail)) detail = detail[0] || null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes.slice() : [];
+                if (!episodes.length && detail) {
+                    ["episodeList", "episode_list", "videos", "entries"].forEach(function(key) {
+                        if (Array.isArray(detail[key])) episodes = episodes.concat(detail[key]);
+                    });
+                }
                 // Some providers return episodes nested under season objects rather
                 // than as one flat array. Flatten those without losing season context.
-                if (detail && Array.isArray(detail.seasons)) {
-                    detail.seasons.forEach(function(seasonEntry) {
-                        if (!seasonEntry || !Array.isArray(seasonEntry.episodes)) return;
+                var seasonGroups = detail && (detail.seasons || detail.seasonList || detail.season_list);
+                if (Array.isArray(seasonGroups)) {
+                    seasonGroups.forEach(function(seasonEntry) {
+                        if (!seasonEntry) return;
+                        var nestedEpisodes = seasonEntry.episodes || seasonEntry.episodeList || seasonEntry.episode_list;
+                        if (!Array.isArray(nestedEpisodes)) return;
                         var parentSeason = seasonEntry.season != null ? seasonEntry.season
                             : (seasonEntry.seasonNumber != null ? seasonEntry.seasonNumber : seasonEntry.number);
-                        seasonEntry.episodes.forEach(function(episodeEntry) {
+                        nestedEpisodes.forEach(function(episodeEntry) {
                             if (!episodeEntry || typeof episodeEntry !== "object") return;
                             episodes.push(Object.assign({ __parentSeason: parentSeason }, episodeEntry));
                         });
@@ -1899,12 +1917,18 @@ actual object PluginRepository {
                                 : (entry.episodeNo != null ? entry.episodeNo
                                     : (entry.ep != null ? entry.ep : entry.number))));
                     if (value && typeof value === "object") value = value.number || value.episode || value.id;
+                    if (typeof value === "string") {
+                        var match = value.match(/(?:s\\d+\\s*)?e?p?(\\d+)/i);
+                        if (match) value = match[1];
+                    }
                     return Number(value == null ? 0 : value);
                 }
                 var selected = null;
                 var streamTargetUrl = detail && typeof detail.url === "string" && detail.url
                     ? detail.url : itemUrl;
-                if (kind === "tv" && !episodes.length && !(detail && Array.isArray(detail.streams))) return [];
+                if (kind === "tv" && !episodes.length && !(detail && Array.isArray(detail.streams))) {
+                    throw new Error("SkyStream detail loaded, but no episode list was found");
+                }
                 if (episodes.length) {
                     selected = kind === "tv"
                         ? episodes.find(function(entry) {
@@ -1914,25 +1938,33 @@ actual object PluginRepository {
                         : (episodes.find(function(entry) {
                             return episodeSeason(entry) === 0 && episodeNumber(entry) === 0;
                         }) || episodes[0]);
-                    if (!selected) { console.warn("SkyStream episode not found", season, episode, episodes.length); return []; }
+                    if (!selected) throw new Error("Requested episode S" + season + "E" + episode + " was not present in the provider detail response");
                     var episodeUrl = selected.url || selected.link || selected.href || selected.streamUrl || selected.stream_url;
                     if (episodeUrl) streamTargetUrl = episodeUrl;
                 }
-                if (!streamTargetUrl) return [];
+                if (!streamTargetUrl) throw new Error("SkyStream episode did not contain a URL for stream extraction");
                 // SkyStream model constructors initialize streams to an empty array even
                 // when loadStreams must be called. Only use inline results when non-empty.
                 var inlineStreams = selected && Array.isArray(selected.streams) && selected.streams.length
                     ? selected.streams : (!selected && detail && Array.isArray(detail.streams) && detail.streams.length
                         ? detail.streams : null);
+                if (inlineStreams == null && typeof globalThis.loadStreams !== "function") {
+                    throw new Error("SkyStream provider does not expose loadStreams()");
+                }
                 var streamsResponse = inlineStreams
                     ? { success: true, data: inlineStreams }
                     : await __sky_invoke(globalThis.loadStreams, [streamTargetUrl]);
-                var streams = __sky_items(streamsResponse, ["streams", "items", "results", "sources", "links"]);
-                if (!streams.length) console.warn("SkyStream loadStreams returned no streams", streamsResponse);
-                return streams.filter(function(stream) {
-                    return stream && (stream.url || stream.link || stream.file || stream.src);
-                }).map(function(stream) {
-                    var rawStreamUrl = stream.url || stream.link || stream.file || stream.src;
+                var streams = __sky_items(streamsResponse, ["streams", "items", "results", "sources", "links", "videos", "files"]);
+                if (!streams.length) {
+                    var responseType = streamsResponse == null ? "null" : typeof streamsResponse;
+                    throw new Error("SkyStream loadStreams() returned no playable sources (response type: " + responseType + ")");
+                }
+                var playableStreams = streams.filter(function(stream) {
+                    return stream && (stream.url || stream.link || stream.file || stream.src || stream.streamUrl || stream.stream_url);
+                });
+                if (!playableStreams.length) throw new Error("SkyStream returned source entries without a playable URL");
+                return playableStreams.map(function(stream) {
+                    var rawStreamUrl = stream.url || stream.link || stream.file || stream.src || stream.streamUrl || stream.stream_url;
                     var resolved = __sky_resolve_magic_url(rawStreamUrl, stream.headers || {});
                     return {
                         title: title,
