@@ -182,6 +182,85 @@ internal object PluginRuntime {
         }
     }
 
+    suspend fun getPluginCatalog(
+        code: String,
+        scraperId: String,
+    ): String? = withContext(Dispatchers.Default) {
+        InAppLogger.debug("Plugins/Runtime", "Load catalog scraper=$scraperId")
+        withTimeout(PLUGIN_TIMEOUT_MS) {
+            val jsRuntime = JsRuntime()
+            val deferred = CompletableDeferred<String?>()
+            val settingsMap = runCatching {
+                json.decodeFromString<Map<String, JsonElement>>(
+                    PluginStorage.loadScraperSettings(scraperId) ?: "{}",
+                )
+            }.getOrElse { emptyMap() }.toMutableMap()
+
+            try {
+                jsRuntime.use {
+                    HostApiRegistry().apply {
+                        addModule(
+                            HostFunctions(
+                                scraperId = scraperId,
+                                scraperSettingsJson = JsonObject(settingsMap).toString(),
+                                onResult = {},
+                                onPreferenceGet = { key -> settingsMap[key]?.toString() },
+                                onPreferenceSet = { key, value ->
+                                    val parsed = runCatching { json.parseToJsonElement(value) }
+                                        .getOrElse { JsonPrimitive(value) }
+                                    settingsMap[key] = parsed
+                                    PluginStorage.saveScraperSettings(scraperId, JsonObject(settingsMap).toString())
+                                },
+                            ),
+                        )
+                        addModule(FetchBridge())
+                        addModule(UrlBridge())
+                        addModule(CryptoBridge())
+                        addModule(DomBridge())
+                    }.registerAll(this)
+                    evaluate<Any?>(JsBindings.staticPolyfillCode)
+
+                    val wrappedCode = """
+                        var module = { exports: {} };
+                        var exports = module.exports;
+                        (function() {
+                            $code
+                        })();
+                    """.trimIndent()
+                    evaluate<Any?>(wrappedCode)
+
+                    val callCode = """
+                        (async function() {
+                            try {
+                                var getCatalog = (typeof module !== 'undefined' && module.exports && module.exports.getCatalog) || globalThis.getCatalog;
+                                if (typeof getCatalog === 'function') {
+                                    var layout = await getCatalog();
+                                    __capture_catalog_result(JSON.stringify(layout || []));
+                                } else {
+                                    __capture_catalog_result("[]");
+                                }
+                            } catch (e) {
+                                console.error("getCatalog error:", e);
+                                __capture_catalog_result("[]");
+                            }
+                        })();
+                    """.trimIndent()
+                    
+                    function("__capture_catalog_result") { args: Array<Any?> ->
+                        deferred.complete(args.getOrNull(0)?.toString())
+                        null
+                    }
+                    
+                    evaluate<Any?>(callCode)
+                    deferred.await()
+                }
+            } catch (e: Exception) {
+                InAppLogger.warn("Plugins/Runtime", "Catalog failed scraper=$scraperId error=${InAppLogger.throwableSummary(e)}")
+                null
+            }
+        }
+    }
+
     private suspend fun executePluginInternal(
         code: String,
         tmdbId: String,

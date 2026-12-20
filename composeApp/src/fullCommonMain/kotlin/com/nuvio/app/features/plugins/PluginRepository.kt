@@ -1756,6 +1756,13 @@ actual object PluginRepository {
                     });
                 };
             }
+            globalThis.getCatalog = async function() {
+                if (typeof globalThis.getHome !== "function") return [];
+                var response = await __sky_invoke(globalThis.getHome, []);
+                if (Array.isArray(response)) return response;
+                if (response && response.success && Array.isArray(response.data)) return response.data;
+                return [];
+            };
             globalThis.getStreams = async function(tmdbId, mediaType, season, episode) {
                 var key = __get_tmdb_api_key();
                 var requestedType = String(mediaType || "movie").toLowerCase();
