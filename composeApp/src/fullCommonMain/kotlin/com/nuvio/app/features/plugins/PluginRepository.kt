@@ -1747,6 +1747,23 @@ actual object PluginRepository {
                 };
             }
             $source
+            // Bundled SkyStream plugins may expose their API as top-level lexical
+            // functions/consts instead of assigning to globalThis or module.exports.
+            // Bridge both module styles into the stable adapter API used below.
+            var __sky_exports = (typeof module !== "undefined" && module.exports) || {};
+            var __sky_default_exports = __sky_exports.default || {};
+            function __sky_bind_api(name, localValue) {
+                var candidate = localValue ||
+                    (typeof __sky_exports[name] === "function" ? __sky_exports[name] : null) ||
+                    (typeof __sky_default_exports[name] === "function" ? __sky_default_exports[name] : null) ||
+                    (typeof globalThis[name] === "function" ? globalThis[name] : null);
+                if (typeof candidate === "function") globalThis[name] = candidate;
+            }
+            __sky_bind_api("getHome", typeof getHome === "function" ? getHome : null);
+            __sky_bind_api("search", typeof search === "function" ? search : null);
+            __sky_bind_api("load", typeof load === "function" ? load : null);
+            __sky_bind_api("loadStreams", typeof loadStreams === "function" ? loadStreams : null);
+            __sky_bind_api("getSettings", typeof getSettings === "function" ? getSettings : null);
             if (typeof globalThis.getSettings === "function") {
                 globalThis.onSettings = async function() {
                     var layout = await globalThis.getSettings();
