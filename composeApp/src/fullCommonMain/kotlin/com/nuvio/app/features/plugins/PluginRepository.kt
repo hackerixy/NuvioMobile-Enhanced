@@ -1333,12 +1333,14 @@ actual object PluginRepository {
                 if (!current || typeof current !== "object") return [];
                 // Some Universe extractors return one playable source instead of
                 // wrapping it in an array; retain that source rather than dropping it.
-                if (current.url || current.link || current.file || current.src) return [current];
+                if (current.url || current.link || current.file || current.src || current.streamUrl ||
+                    current.stream_url || current.infoHash) return [current];
                 for (var i = 0; i < keys.length; i++) {
                     if (Array.isArray(current[keys[i]])) return current[keys[i]];
                     if (current[keys[i]] && typeof current[keys[i]] === "object") {
                         var nested = current[keys[i]];
-                        if (nested.url || nested.link || nested.file || nested.src) return [nested];
+                        if (nested.url || nested.link || nested.file || nested.src || nested.streamUrl ||
+                            nested.stream_url || nested.infoHash) return [nested];
                     }
                 }
                 return [];
@@ -1987,11 +1989,15 @@ actual object PluginRepository {
                     throw new Error("SkyStream loadStreams() returned no playable sources (response type: " + responseType + ")");
                 }
                 var playableStreams = streams.filter(function(stream) {
-                    return stream && (stream.url || stream.link || stream.file || stream.src || stream.streamUrl || stream.stream_url);
+                    return stream && (stream.url || stream.link || stream.file || stream.src ||
+                        stream.streamUrl || stream.stream_url || stream.infoHash);
                 });
-                if (!playableStreams.length) throw new Error("SkyStream returned source entries without a playable URL");
+                if (!playableStreams.length) throw new Error("SkyStream returned source entries without a playable URL or torrent hash");
                 return playableStreams.map(function(stream) {
-                    var rawStreamUrl = stream.url || stream.link || stream.file || stream.src || stream.streamUrl || stream.stream_url;
+                    var rawStreamUrl = stream.url || stream.link || stream.file || stream.src ||
+                        stream.streamUrl || stream.stream_url ||
+                        (stream.infoHash ? "magnet:?xt=urn:btih:" + encodeURIComponent(String(stream.infoHash)) : "");
+                    if (rawStreamUrl && typeof rawStreamUrl === "object") rawStreamUrl = rawStreamUrl.url || rawStreamUrl.href || "";
                     var resolved = __sky_resolve_magic_url(rawStreamUrl, stream.headers || {});
                     return {
                         title: title,
