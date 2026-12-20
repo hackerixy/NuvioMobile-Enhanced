@@ -1096,7 +1096,7 @@ actual object PluginRepository {
             };
             globalThis.writePreference = globalThis.setPreference;
             globalThis.solveCaptcha = async function(siteKey, url) {
-                throw new Error("Interactive CAPTCHA solving is not available in this SkyStream compatibility runtime");
+                return await __plugin_solve_captcha(String(siteKey || ""), String(url || ""));
             };
             globalThis.registerSettings = function(layout) {
                 globalThis.getSettings = typeof layout === "function"
