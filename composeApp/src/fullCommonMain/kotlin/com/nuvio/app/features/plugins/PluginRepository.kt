@@ -1918,7 +1918,7 @@ actual object PluginRepository {
                                     : (entry.ep != null ? entry.ep : entry.number))));
                     if (value && typeof value === "object") value = value.number || value.episode || value.id;
                     if (typeof value === "string") {
-                        var match = value.match(/(?:s\\d+\\s*)?e?p?(\\d+)/i);
+                        var match = value.match(/(?:s\d+\s*)?e?p?(\d+)/i);
                         if (match) value = match[1];
                     }
                     return Number(value == null ? 0 : value);
