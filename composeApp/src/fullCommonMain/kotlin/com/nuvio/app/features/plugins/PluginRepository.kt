@@ -11,6 +11,7 @@ import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tmdb.TmdbService
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -819,6 +820,12 @@ actual object PluginRepository {
         displayName: String,
         providerId: String? = null,
     ): String {
+        // The adapter resolves a TMDB ID to a title before invoking the
+        // text-search based SkyStream provider API. Use the same configured
+        // key as the rest of Nuvio; the old JS helper was never defined.
+        val tmdbApiKeyJson = kotlinx.serialization.json.JsonPrimitive(
+            TmdbSettingsRepository.effectiveApiKey(),
+        ).toString()
         val manifestJson = kotlinx.serialization.json.buildJsonObject {
             put("baseUrl", plugin.baseUrl ?: "")
             put("domains", kotlinx.serialization.json.JsonArray(
@@ -840,6 +847,7 @@ actual object PluginRepository {
         val pluginNameJson = kotlinx.serialization.json.JsonPrimitive(plugin.name).toString()
         return """
             globalThis.manifest = $manifestJson;
+            function __get_tmdb_api_key() { return $tmdbApiKeyJson; }
             globalThis.providerId = manifest.providerId || "default";
             globalThis.PROVIDER_ID = globalThis.providerId;
 
