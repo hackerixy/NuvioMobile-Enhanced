@@ -244,7 +244,17 @@ internal object PluginRuntime {
                                 } else if (typeof getCatalog === 'function') {
                                     home = await getCatalog();
                                 }
-                                __capture_catalog_result(JSON.stringify(home || []));
+                                // Universe plugins may return a bare section array or
+                                // wrap it in a success/data, sections, or items object.
+                                if (home && !Array.isArray(home)) {
+                                    if (home.success === false) {
+                                        throw new Error(home.error || home.message || "SkyStream catalog request failed");
+                                    }
+                                    if (Array.isArray(home.data)) home = home.data;
+                                    else if (Array.isArray(home.sections)) home = home.sections;
+                                    else if (Array.isArray(home.items)) home = home.items;
+                                }
+                                __capture_catalog_result(JSON.stringify(Array.isArray(home) ? home : []));
                             } catch (e) {
                                 console.error("getCatalog error:", e);
                                 __capture_catalog_result("[]");
