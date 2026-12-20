@@ -1842,7 +1842,7 @@ actual object PluginRepository {
                 var metadata = await metadataResponse.json();
                 var title = metadata.title || metadata.name;
                 if (!title) { console.warn("SkyStream metadata has no title"); return []; }
-                var searchArgs = globalThis.search.length >= 3 ? [title, 1] : [title];
+                var searchArgs = globalThis.search.length >= 2 ? [title, 1] : [title];
                 var searchResponse = await __sky_invoke(globalThis.search, searchArgs);
                 var candidates = __sky_items(searchResponse, ["results", "items", "list", "providers", "titles"]);
 
@@ -1866,8 +1866,9 @@ actual object PluginRepository {
                 }).sort(function(left, right) { return right.score - left.score; });
                 var item = rankedCandidates.length && rankedCandidates[0].score >= 45
                     ? rankedCandidates[0].candidate : null;
-                if (!item || !item.url) { console.warn("SkyStream search found no matching title", candidates.length); return []; }
-                var detailResponse = await __sky_invoke(globalThis.load, [item.url]);
+                var itemUrl = item && (item.url || item.link || item.href || item.detailUrl || item.detail_url);
+                if (!item || !itemUrl) { console.warn("SkyStream search found no matching title URL", candidates.length); return []; }
+                var detailResponse = await __sky_invoke(globalThis.load, [itemUrl]);
                 var detail = __sky_payload(detailResponse);
                 if (Array.isArray(detail)) detail = detail[0] || null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes.slice() : [];
@@ -1902,7 +1903,7 @@ actual object PluginRepository {
                 }
                 var selected = null;
                 var streamTargetUrl = detail && typeof detail.url === "string" && detail.url
-                    ? detail.url : item.url;
+                    ? detail.url : itemUrl;
                 if (kind === "tv" && !episodes.length && !(detail && Array.isArray(detail.streams))) return [];
                 if (episodes.length) {
                     selected = kind === "tv"
@@ -1914,7 +1915,8 @@ actual object PluginRepository {
                             return episodeSeason(entry) === 0 && episodeNumber(entry) === 0;
                         }) || episodes[0]);
                     if (!selected) { console.warn("SkyStream episode not found", season, episode, episodes.length); return []; }
-                    if (selected.url) streamTargetUrl = selected.url;
+                    var episodeUrl = selected.url || selected.link || selected.href || selected.streamUrl || selected.stream_url;
+                    if (episodeUrl) streamTargetUrl = episodeUrl;
                 }
                 if (!streamTargetUrl) return [];
                 // SkyStream model constructors initialize streams to an empty array even
