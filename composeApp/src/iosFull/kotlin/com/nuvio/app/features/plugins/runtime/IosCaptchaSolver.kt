@@ -89,7 +89,11 @@ internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String =
         </script></head><body><div id="challenge"></div><p id="status"></p><script>ready();</script>
         <script src="$scriptUrl" onerror="failed()" async defer></script></body></html>
     """.trimIndent()
-    val root = UIApplication.sharedApplication.keyWindow?.rootViewController
+    // keyWindow can be nil in multi-scene iOS apps even while the app is
+    // foregrounded. Fall back to the active window list before failing.
+    val application = UIApplication.sharedApplication
+    val root = (application.keyWindow ?: application.windows.firstOrNull { it.isKeyWindow })
+        ?.rootViewController
         ?: error("No active iOS window for CAPTCHA")
     var presenter = root
     while (presenter.presentedViewController != null) presenter = presenter.presentedViewController!!
