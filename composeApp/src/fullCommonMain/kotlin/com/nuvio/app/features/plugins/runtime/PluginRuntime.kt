@@ -346,8 +346,10 @@ internal object PluginRuntime {
                             var result = await getStreams($tmdbIdArg, $mediaTypeArg, $seasonArg, $episodeArg);
                             __capture_result(JSON.stringify(result || []));
                         } catch (e) {
-                            console.error("getStreams error:", e && e.message ? e.message : e, e && e.stack ? e.stack : "");
-                            __capture_result(JSON.stringify([]));
+                            var message = e && e.message ? e.message : String(e);
+                            var stack = e && e.stack ? String(e.stack) : "";
+                            console.error("getStreams error:", message, stack);
+                            __capture_result(JSON.stringify({ __plugin_error: message, __plugin_stack: stack }));
                         }
                     })();
                 """.trimIndent()
@@ -370,9 +372,22 @@ internal object PluginRuntime {
     }
 
     private fun parseJsonResults(rawJson: String): List<PluginRuntimeResult> {
-        return runCatching {
-            val array = json.parseToJsonElement(rawJson) as? JsonArray ?: return emptyList()
-            array.mapNotNull { element ->
+        val root = runCatching { json.parseToJsonElement(rawJson) }
+            .getOrElse { error -> throw IllegalStateException("Plugin returned invalid JSON: ${error.message}", error) }
+        if (root is JsonObject) {
+            root["__plugin_error"]?.jsonPrimitive?.contentOrNull?.let { message ->
+                val stack = root["__plugin_stack"]?.jsonPrimitive?.contentOrNull
+                throw IllegalStateException(
+                    if (stack.isNullOrBlank()) message else "$message\\n$stack",
+                )
+            }
+        }
+        val normalizedRoot = if (root is JsonObject) {
+            root["streams"] ?: root["results"] ?: root["sources"] ?: root["links"] ?: root["data"] ?: root["result"]
+        } else root
+        val array = normalizedRoot as? JsonArray
+            ?: throw IllegalStateException("Plugin returned an unsupported stream response")
+        return array.mapNotNull { element ->
                 val item = element as? JsonObject ?: return@mapNotNull null
                 val rawUrl = when (val urlValue = item["url"]) {
                     is JsonPrimitive -> urlValue.contentOrNull?.takeIf { it.isNotBlank() }
@@ -453,7 +468,6 @@ internal object PluginRuntime {
                         ?.toMap()?.takeIf { it.isNotEmpty() },
                 )
             }.filter { it.url.isNotBlank() }
-        }.getOrElse { emptyList() }
     }
 
     private fun JsonObject.stringOrNull(key: String): String? =
