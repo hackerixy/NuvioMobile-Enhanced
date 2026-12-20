@@ -1843,7 +1843,36 @@ actual object PluginRepository {
                 if (!item || !item.url) { console.warn("SkyStream search found no matching title", candidates.length); return []; }
                 var detailResponse = await __sky_invoke(globalThis.load, [item.url]);
                 var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
-                var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
+                var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes.slice() : [];
+                // Some providers return episodes nested under season objects rather
+                // than as one flat array. Flatten those without losing season context.
+                if (detail && Array.isArray(detail.seasons)) {
+                    detail.seasons.forEach(function(seasonEntry) {
+                        if (!seasonEntry || !Array.isArray(seasonEntry.episodes)) return;
+                        var parentSeason = seasonEntry.season != null ? seasonEntry.season
+                            : (seasonEntry.seasonNumber != null ? seasonEntry.seasonNumber : seasonEntry.number);
+                        seasonEntry.episodes.forEach(function(episodeEntry) {
+                            if (!episodeEntry || typeof episodeEntry !== "object") return;
+                            episodes.push(Object.assign({ __parentSeason: parentSeason }, episodeEntry));
+                        });
+                    });
+                }
+                function episodeSeason(entry) {
+                    var value = entry.season != null ? entry.season
+                        : (entry.seasonNumber != null ? entry.seasonNumber
+                            : (entry.season_number != null ? entry.season_number
+                                : (entry.s != null ? entry.s : entry.__parentSeason)));
+                    return Number(value == null ? 0 : value);
+                }
+                function episodeNumber(entry) {
+                    var value = entry.episode != null ? entry.episode
+                        : (entry.episodeNumber != null ? entry.episodeNumber
+                            : (entry.episode_number != null ? entry.episode_number
+                                : (entry.episodeNo != null ? entry.episodeNo
+                                    : (entry.ep != null ? entry.ep : entry.number))));
+                    if (value && typeof value === "object") value = value.number || value.episode || value.id;
+                    return Number(value == null ? 0 : value);
+                }
                 var selected = null;
                 var streamTargetUrl = detail && typeof detail.url === "string" && detail.url
                     ? detail.url : item.url;
@@ -1851,11 +1880,11 @@ actual object PluginRepository {
                 if (episodes.length) {
                     selected = kind === "tv"
                         ? episodes.find(function(entry) {
-                            return Number(entry.season) === Number(season || 0) &&
-                                Number(entry.episode) === Number(episode || 0);
+                            return episodeSeason(entry) === Number(season || 0) &&
+                                episodeNumber(entry) === Number(episode || 0);
                         })
                         : (episodes.find(function(entry) {
-                            return Number(entry.season) === 0 && Number(entry.episode) === 0;
+                            return episodeSeason(entry) === 0 && episodeNumber(entry) === 0;
                         }) || episodes[0]);
                     if (!selected) { console.warn("SkyStream episode not found", season, episode, episodes.length); return []; }
                     if (selected.url) streamTargetUrl = selected.url;
