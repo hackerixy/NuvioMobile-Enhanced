@@ -1819,8 +1819,11 @@ actual object PluginRepository {
                     if (selected.url) streamTargetUrl = selected.url;
                 }
                 if (!streamTargetUrl) return [];
-                var inlineStreams = selected && Array.isArray(selected.streams) ? selected.streams :
-                    (detail && Array.isArray(detail.streams) ? detail.streams : null);
+                // SkyStream model constructors initialize streams to an empty array even
+                // when loadStreams must be called. Only use inline results when non-empty.
+                var inlineStreams = selected && Array.isArray(selected.streams) && selected.streams.length
+                    ? selected.streams : (!selected && detail && Array.isArray(detail.streams) && detail.streams.length
+                        ? detail.streams : null);
                 var streamsResponse = inlineStreams
                     ? { success: true, data: inlineStreams }
                     : await __sky_invoke(globalThis.loadStreams, [streamTargetUrl]);
