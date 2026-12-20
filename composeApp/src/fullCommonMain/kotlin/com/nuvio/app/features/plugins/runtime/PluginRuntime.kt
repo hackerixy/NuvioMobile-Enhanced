@@ -232,13 +232,19 @@ internal object PluginRuntime {
                     val callCode = """
                         (async function() {
                             try {
-                                var getCatalog = (typeof module !== 'undefined' && module.exports && module.exports.getCatalog) || globalThis.getCatalog;
-                                if (typeof getCatalog === 'function') {
-                                    var layout = await getCatalog();
-                                    __capture_catalog_result(JSON.stringify(layout || []));
-                                } else {
-                                    __capture_catalog_result("[]");
+                                var exportsObject = (typeof module !== 'undefined' && module.exports) ? module.exports : globalThis;
+                                var getHome = exportsObject.getHome || globalThis.getHome;
+                                var getCatalog = exportsObject.getCatalog || globalThis.getCatalog;
+                                var home = null;
+                                // SkyStream Universe home providers expose getHome(); legacy
+                                // Nuvio providers expose getCatalog(). Prefer the native
+                                // Universe contract and retain the legacy fallback.
+                                if (typeof getHome === 'function') {
+                                    home = await getHome();
+                                } else if (typeof getCatalog === 'function') {
+                                    home = await getCatalog();
                                 }
+                                __capture_catalog_result(JSON.stringify(home || []));
                             } catch (e) {
                                 console.error("getCatalog error:", e);
                                 __capture_catalog_result("[]");
