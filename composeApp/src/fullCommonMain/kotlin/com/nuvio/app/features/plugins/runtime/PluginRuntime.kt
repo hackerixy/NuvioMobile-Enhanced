@@ -73,7 +73,7 @@ internal object PluginRuntime {
         // more extractor requests. Give these network-heavy adapters the full
         // plugin budget while keeping the tighter timeout for native scrapers.
         val timeoutMs = if (scraperId.contains(":skystream:")) {
-            PLUGIN_TIMEOUT_MS
+            300_000L
         } else {
             PLUGIN_SCRAPE_TIMEOUT_MS
         }
