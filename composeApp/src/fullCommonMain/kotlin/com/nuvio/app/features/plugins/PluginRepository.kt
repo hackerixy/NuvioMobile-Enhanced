@@ -924,6 +924,7 @@ actual object PluginRepository {
             function __sky_resolve_magic_url(rawUrl, fallbackHeaders) {
                 var url = String(rawUrl || "");
                 var headers = __sky_normalize_headers(fallbackHeaders || {});
+                var proxyHeaders = null;
                 var inlinePlaylist = null;
                 if (url.indexOf("magic_m3u8:") === 0) {
                     try {
@@ -959,11 +960,18 @@ actual object PluginRepository {
                                     !Object.keys(headers).some(function(key) { return key.toLowerCase() === "referer"; })) {
                                     headers = __sky_merge_headers(headers, { Referer: referer });
                                 }
+                                var rawProxyHeaders = options.proxyHeaders || request.proxyHeaders || config.proxyHeaders;
+                                if (rawProxyHeaders && typeof rawProxyHeaders === "object") {
+                                    proxyHeaders = {
+                                        request: __sky_normalize_headers(rawProxyHeaders.request || {}),
+                                        response: __sky_normalize_headers(rawProxyHeaders.response || {})
+                                    };
+                                }
                             }
                         } catch (_) {}
                     }
                 }
-                return { url: url, headers: headers, inlinePlaylist: inlinePlaylist };
+                return { url: url, headers: headers, proxyHeaders: proxyHeaders, inlinePlaylist: inlinePlaylist };
             }
             function __sky_form_body(body, headers) {
                 if (body == null) return "";
@@ -1899,12 +1907,18 @@ actual object PluginRepository {
                         licenseUrl: stream.licenseUrl || null,
                         headers: resolved.headers,
                         behaviorHints: {
-                            proxyHeaders: stream.behaviorHints && stream.behaviorHints.proxyHeaders
-                                ? {
-                                    request: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.request || {}),
-                                    response: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.response || {})
-                                }
-                                : null
+                            proxyHeaders: resolved.proxyHeaders ||
+                                (stream.behaviorHints && stream.behaviorHints.proxyHeaders
+                                    ? {
+                                        request: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.request || {}),
+                                        response: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.response || {})
+                                    }
+                                    : (stream.proxyHeaders && typeof stream.proxyHeaders === "object"
+                                        ? {
+                                            request: __sky_normalize_headers(stream.proxyHeaders.request || {}),
+                                            response: __sky_normalize_headers(stream.proxyHeaders.response || {})
+                                        }
+                                        : null))
                         }
                     };
                 });
