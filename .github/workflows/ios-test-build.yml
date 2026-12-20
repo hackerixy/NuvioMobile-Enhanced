@@ -22,7 +22,7 @@ on:
         description: "iOS Release: Kotlin/Native phases to skip."
         required: false
         type: choice
-        default: skip-both
+        default: skip-devirtualization
         options:
           - full
           - skip-static-init
@@ -45,7 +45,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GRADLE_OPTS: -Dfile.encoding=UTF-8
       IOS_CONFIGURATION: ${{ inputs.configuration || 'Release' }}
-      NUVIO_IOS_PHASE_PROFILE: ${{ inputs.disable_phases || 'full' }}
+      NUVIO_IOS_PHASE_PROFILE: ${{ inputs.disable_phases || 'skip-devirtualization' }}
       KOTLIN_DAEMON_JVMARGS: -Xmx1024M
       NUVIO_GRADLE_JVMARGS: -Xmx2048M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768M -XX:+UseG1GC
       NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx9216M -XX:+UseG1GC
