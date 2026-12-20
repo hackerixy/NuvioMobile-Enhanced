@@ -1781,7 +1781,7 @@ actual object PluginRepository {
                     ? searchResponse.data : [];
                 if (!candidates.length) { console.warn("SkyStream search returned no candidates", requestedType); return []; }
                 function normalizeTitle(value) {
-                    return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+                    return String(value || "").toLowerCase().replace(/[^a-z0-9\u0080-\uFFFF]+/g, "");
                 }
                 var normalizedTitle = normalizeTitle(title);
                 var releaseDate = metadata.release_date || metadata.first_air_date || "";
