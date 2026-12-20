@@ -378,7 +378,7 @@ internal object PluginRuntime {
             root["__plugin_error"]?.jsonPrimitive?.contentOrNull?.let { message ->
                 val stack = root["__plugin_stack"]?.jsonPrimitive?.contentOrNull
                 throw IllegalStateException(
-                    if (stack.isNullOrBlank()) message else "$message\\n$stack",
+                    if (stack.isNullOrBlank()) message else "$message\n$stack",
                 )
             }
         }
