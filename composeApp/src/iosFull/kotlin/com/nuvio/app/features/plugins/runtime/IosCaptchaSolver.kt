@@ -34,11 +34,11 @@ private class CaptchaController(
         web = browser
         navigationItem.title = "Verify challenge"
         navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem = UIBarButtonSystemItemCancel,
+            barButtonSystemItem = UIBarButtonSystemItem.UIBarButtonSystemItemCancel,
             target = this, action = NSSelectorFromString("cancelChallenge")
         )
         navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem = UIBarButtonSystemItemRefresh,
+            barButtonSystemItem = UIBarButtonSystemItem.UIBarButtonSystemItemRefresh,
             target = this, action = NSSelectorFromString("retryChallenge")
         )
         browser.loadHTMLString(html, baseURL = base)
