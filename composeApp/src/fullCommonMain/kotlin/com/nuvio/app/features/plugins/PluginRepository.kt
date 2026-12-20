@@ -1784,6 +1784,7 @@ actual object PluginRepository {
                     return String(value || "").toLowerCase().replace(/[^a-z0-9\u0080-\uFFFF]+/g, "");
                 }
                 var normalizedTitle = normalizeTitle(title);
+                if (!normalizedTitle) { console.warn("SkyStream title cannot be matched"); return []; }
                 var releaseDate = metadata.release_date || metadata.first_air_date || "";
                 var releaseYear = String(releaseDate).slice(0, 4);
                 var rankedCandidates = candidates.map(function(candidate) {
