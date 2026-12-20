@@ -1302,6 +1302,32 @@ actual object PluginRepository {
                     } catch (error) { fail(error); }
                 });
             }
+            // Universe providers do not all use the same response envelope.
+            // Normalize arrays, {data}, {result}, {items}, and {streams} before
+            // selecting a title, episode, or playable stream.
+            function __sky_payload(value) {
+                var current = value;
+                for (var depth = 0; depth < 5 && current && typeof current === "object" && !Array.isArray(current); depth++) {
+                    if (current.success === false || current.ok === false) {
+                        throw new Error(current.error || current.message || "SkyStream provider request failed");
+                    }
+                    var next = current.data != null ? current.data
+                        : (current.result != null ? current.result
+                            : (current.payload != null ? current.payload : null));
+                    if (next == null || next === current) break;
+                    current = next;
+                }
+                return current;
+            }
+            function __sky_items(value, keys) {
+                var current = __sky_payload(value);
+                if (Array.isArray(current)) return current;
+                if (!current || typeof current !== "object") return [];
+                for (var i = 0; i < keys.length; i++) {
+                    if (Array.isArray(current[keys[i]])) return current[keys[i]];
+                }
+                return [];
+            }
             globalThis.nativeMd5 = function(value) {
                 return CryptoJS.MD5(String(value)).toString(CryptoJS.enc.Hex);
             };
@@ -1818,8 +1844,8 @@ actual object PluginRepository {
                 if (!title) { console.warn("SkyStream metadata has no title"); return []; }
                 var searchArgs = globalThis.search.length >= 3 ? [title, 1] : [title];
                 var searchResponse = await __sky_invoke(globalThis.search, searchArgs);
-                var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
-                    ? searchResponse.data : [];
+                var candidates = __sky_items(searchResponse, ["results", "items", "list", "providers", "titles"]);
+
                 if (!candidates.length) { console.warn("SkyStream search returned no candidates", requestedType); return []; }
                 function normalizeTitle(value) {
                     return String(value || "").toLowerCase().replace(/[^a-z0-9\u0080-\uFFFF]+/g, "");
@@ -1842,7 +1868,8 @@ actual object PluginRepository {
                     ? rankedCandidates[0].candidate : null;
                 if (!item || !item.url) { console.warn("SkyStream search found no matching title", candidates.length); return []; }
                 var detailResponse = await __sky_invoke(globalThis.load, [item.url]);
-                var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
+                var detail = __sky_payload(detailResponse);
+                if (Array.isArray(detail)) detail = detail[0] || null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes.slice() : [];
                 // Some providers return episodes nested under season objects rather
                 // than as one flat array. Flatten those without losing season context.
@@ -1898,11 +1925,13 @@ actual object PluginRepository {
                 var streamsResponse = inlineStreams
                     ? { success: true, data: inlineStreams }
                     : await __sky_invoke(globalThis.loadStreams, [streamTargetUrl]);
-                var streams = streamsResponse && streamsResponse.success && Array.isArray(streamsResponse.data)
-                    ? streamsResponse.data : [];
-                if (!streams.length) console.warn("SkyStream loadStreams returned no streams");
-                return streams.filter(function(stream) { return stream && stream.url; }).map(function(stream) {
-                    var resolved = __sky_resolve_magic_url(stream.url, stream.headers || {});
+                var streams = __sky_items(streamsResponse, ["streams", "items", "results", "sources", "links"]);
+                if (!streams.length) console.warn("SkyStream loadStreams returned no streams", streamsResponse);
+                return streams.filter(function(stream) {
+                    return stream && (stream.url || stream.link || stream.file || stream.src);
+                }).map(function(stream) {
+                    var rawStreamUrl = stream.url || stream.link || stream.file || stream.src;
+                    var resolved = __sky_resolve_magic_url(rawStreamUrl, stream.headers || {});
                     return {
                         title: title,
                         name: stream.name || stream.source || "SkyStream",
@@ -1912,11 +1941,11 @@ actual object PluginRepository {
                         quality: stream.quality || null,
                         size: stream.size || null,
                         language: stream.language || null,
-                        type: stream.type || (String(stream.url).indexOf("magnet:") === 0
-                            ? "torrent" : (stream.isM3U8 ? "m3u8" : null)),
+                        type: stream.type || (String(rawStreamUrl).indexOf("magnet:") === 0
+                            ? "torrent" : (stream.isM3U8 || /\\.m3u8(?:[?#]|$)/i.test(String(rawStreamUrl)) ? "m3u8" : null)),
                         seeders: stream.seeders == null ? null : (Number(stream.seeders) || null),
                         peers: stream.peers == null ? null : (Number(stream.peers) || null),
-                        infoHash: stream.infoHash || ((String(stream.url).match(/btih:([^&]+)/i) || [])[1] || null),
+                        infoHash: stream.infoHash || ((String(rawStreamUrl).match(/btih:([^&]+)/i) || [])[1] || null),
                         subtitles: Array.isArray(stream.subtitles)
                             ? stream.subtitles.filter(function(subtitle) { return subtitle && subtitle.url; })
                                 .map(function(subtitle) {
