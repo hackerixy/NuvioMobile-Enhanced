@@ -1859,7 +1859,7 @@ actual object PluginRepository {
                     if (fn.length === 2) {
                         var signature = "";
                         try { signature = Function.prototype.toString.call(fn); } catch (_) {}
-                        var parameterText = (signature.match(/^[^(]*\\(([^)]*)\\)/) || [])[1] || "";
+                        var parameterText = (signature.match(/^[^(]*\(([^)]*)\)/) || [])[1] || "";
                         var secondParameter = parameterText.split(",")[1] || "";
                         if (/cb|callback|done|complete|success|resolve/i.test(secondParameter.trim())) {
                             return [query];
