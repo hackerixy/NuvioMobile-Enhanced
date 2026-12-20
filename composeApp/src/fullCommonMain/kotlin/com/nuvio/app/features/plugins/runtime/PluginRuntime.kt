@@ -382,17 +382,32 @@ internal object PluginRuntime {
                 )
             }
         }
-        val normalizedRoot = if (root is JsonObject) {
-            root["streams"] ?: root["results"] ?: root["sources"] ?: root["links"] ?: root["data"] ?: root["result"]
-        } else root
-        val array = normalizedRoot as? JsonArray
-            ?: throw IllegalStateException("Plugin returned an unsupported stream response")
+        fun unwrap(value: JsonElement, depth: Int = 0): JsonElement {
+            if (depth >= 5 || value !is JsonObject) return value
+            val nested = listOf("streams", "results", "sources", "links", "items", "videos", "files", "data", "result")
+                .firstNotNullOfOrNull { key -> value[key]?.takeIf { it !is JsonNull } }
+                ?: return value
+            return unwrap(nested, depth + 1)
+        }
+        val normalizedRoot = unwrap(root)
+        val array = when (normalizedRoot) {
+            is JsonArray -> normalizedRoot
+            is JsonObject -> if (
+                normalizedRoot["url"] != null || normalizedRoot["link"] != null ||
+                normalizedRoot["src"] != null || normalizedRoot["streamUrl"] != null ||
+                normalizedRoot["infoHash"] != null
+            ) JsonArray(listOf(normalizedRoot)) else
+                throw IllegalStateException("Plugin returned an unsupported stream response object")
+            else -> throw IllegalStateException("Plugin returned an unsupported stream response")
+        }
         return array.mapNotNull { element ->
                 val item = element as? JsonObject ?: return@mapNotNull null
-                val rawUrl = when (val urlValue = item["url"]) {
+                val rawUrl = when (val urlValue = item["url"] ?: item["link"] ?: item["src"] ?: item["streamUrl"] ?: item["stream_url"]) {
                     is JsonPrimitive -> urlValue.contentOrNull?.takeIf { it.isNotBlank() }
                     is JsonObject -> urlValue["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                     else -> null
+                } ?: item.stringOrNull("infoHash")?.let { hash ->
+                    "magnet:?xt=urn:btih:$hash"
                 } ?: return@mapNotNull null
                 val inlinePlaylist = item.stringOrNull("inlinePlaylist")
                 val url = inlinePlaylist?.let(::writeTemporaryHlsPlaylist) ?: rawUrl
