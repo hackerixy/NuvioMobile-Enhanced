@@ -2,7 +2,6 @@ package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
-import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
