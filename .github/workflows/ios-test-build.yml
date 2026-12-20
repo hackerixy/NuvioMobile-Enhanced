@@ -1,5 +1,7 @@
 name: Build Test IPA
 
+# Validate the Release linker profile after the Kotlin/Native heap failure.
+
 on:
   push:
     branches: [enhanced, beast-completion]
