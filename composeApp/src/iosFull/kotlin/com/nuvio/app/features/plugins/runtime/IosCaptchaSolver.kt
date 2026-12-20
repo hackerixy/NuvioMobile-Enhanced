@@ -75,16 +75,9 @@ internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String =
     require(url.scheme?.lowercase() == "https" && !url.host.isNullOrBlank() && url.user == null) {
         "CAPTCHA requires an HTTPS origin"
     }
-    val provider = when {
-        siteKey.startsWith("0x4") -> "https://challenges.cloudflare.com/turnstile/v0/api.js"
-        siteKey.startsWith("6L") -> "https://www.google.com/recaptcha/api.js"
-        else -> "https://js.hcaptcha.com/1/api.js"
-    }
-    val widget = when {
-        siteKey.startsWith("0x4") -> "cf-turnstile"
-        siteKey.startsWith("6L") -> "g-recaptcha"
-        else -> "h-captcha"
-    }
+    val provider = captchaProvider(siteKey)
+    val widget = provider.widget
+    val scriptUrl = provider.scriptUrl
     val key = JsonPrimitive(siteKey).toString().replace("<", "\\u003c")
     val html = """
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -92,7 +85,7 @@ internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String =
         function ready(){var el=document.getElementById('challenge'); el.setAttribute('data-sitekey', $key);
         el.setAttribute('data-callback','solved'); el.className='$widget';}
         </script></head><body><div id="challenge"></div><script>ready();</script>
-        <script src="$provider" async defer></script></body></html>
+        <script src="$scriptUrl" async defer></script></body></html>
     """.trimIndent()
     val root = UIApplication.sharedApplication.keyWindow?.rootViewController
         ?: error("No active iOS window for CAPTCHA")
@@ -115,4 +108,16 @@ internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String =
         }
     }
 }
+}
+
+internal enum class CaptchaProvider(val widget: String, val scriptUrl: String) {
+    TURNSTILE("cf-turnstile", "https://challenges.cloudflare.com/turnstile/v0/api.js"),
+    RECAPTCHA("g-recaptcha", "https://www.google.com/recaptcha/api.js"),
+    HCAPTCHA("h-captcha", "https://js.hcaptcha.com/1/api.js")
+}
+
+internal fun captchaProvider(siteKey: String): CaptchaProvider = when {
+    siteKey.startsWith("0x4") -> CaptchaProvider.TURNSTILE
+    siteKey.startsWith("6L") -> CaptchaProvider.RECAPTCHA
+    else -> CaptchaProvider.HCAPTCHA
 }
