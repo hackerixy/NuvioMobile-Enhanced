@@ -2,6 +2,8 @@
 
 package com.nuvio.app.features.plugins.runtime
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -64,7 +66,10 @@ private class CaptchaController(
     }
 }
 
-internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String = withContext(Dispatchers.Main) {
+private val captchaPresentationMutex = Mutex()
+
+internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String = captchaPresentationMutex.withLock {
+    withContext(Dispatchers.Main) {
     require(siteKey.isNotBlank() && siteKey.length <= 256) { "Invalid CAPTCHA site key" }
     val url = NSURL.URLWithString(pageUrl) ?: error("Invalid CAPTCHA URL")
     require(url.scheme?.lowercase() == "https" && !url.host.isNullOrBlank() && url.user == null) {
@@ -109,4 +114,5 @@ internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String =
             }
         }
     }
+}
 }
