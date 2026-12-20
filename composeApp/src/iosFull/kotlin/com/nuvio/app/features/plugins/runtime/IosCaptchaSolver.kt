@@ -82,10 +82,12 @@ internal suspend fun solveIosCaptcha(siteKey: String, pageUrl: String): String =
     val html = """
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
         <script>function solved(t){window.webkit.messageHandlers.captchaResult.postMessage(t);}
+        function failed(){document.getElementById('status').textContent='Challenge failed to load or expired. Tap Refresh to retry.';}
         function ready(){var el=document.getElementById('challenge'); el.setAttribute('data-sitekey', $key);
-        el.setAttribute('data-callback','solved'); el.className='$widget';}
-        </script></head><body><div id="challenge"></div><script>ready();</script>
-        <script src="$scriptUrl" async defer></script></body></html>
+        el.setAttribute('data-callback','solved'); el.setAttribute('data-error-callback','failed');
+        el.setAttribute('data-expired-callback','failed'); el.className='$widget';}
+        </script></head><body><div id="challenge"></div><p id="status"></p><script>ready();</script>
+        <script src="$scriptUrl" onerror="failed()" async defer></script></body></html>
     """.trimIndent()
     val root = UIApplication.sharedApplication.keyWindow?.rootViewController
         ?: error("No active iOS window for CAPTCHA")
