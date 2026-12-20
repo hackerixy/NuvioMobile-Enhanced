@@ -8,9 +8,12 @@ on:
     paths:
       - '.github/workflows/ios-test-build.yml'
       - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/plugins/**'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/**'
       - 'composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/plugins/**'
+      - 'composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/streams/**'
       - 'composeApp/src/iosFull/kotlin/com/nuvio/app/features/plugins/**'
       - 'composeApp/src/commonTest/kotlin/com/nuvio/app/features/plugins/**'
+      - 'composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/**'
   workflow_dispatch:
     inputs:
       configuration:
