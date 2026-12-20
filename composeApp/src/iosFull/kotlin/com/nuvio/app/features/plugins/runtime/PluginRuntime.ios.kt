@@ -37,6 +37,7 @@ internal suspend fun <T> withPluginThread(block: suspend () -> T): T {
 }
 
 internal fun QuickJs.configurePluginRuntime() {
+    com.nuvio.app.features.plugins.runtime.host.PluginCaptchaBridge.solve = ::solveIosCaptcha
     maxStackSize = PLUGIN_JS_MAX_STACK_SIZE_BYTES
 }
 
