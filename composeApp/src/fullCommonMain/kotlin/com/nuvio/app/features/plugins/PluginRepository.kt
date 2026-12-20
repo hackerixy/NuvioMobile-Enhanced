@@ -909,7 +909,9 @@ actual object PluginRepository {
                 return merged;
             }
             function __sky_base64_utf8(value) {
-                var binary = atob(String(value || ""));
+                var encodedInput = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+                while (encodedInput.length % 4) encodedInput += "=";
+                var binary = atob(encodedInput);
                 var encoded = "";
                 for (var i = 0; i < binary.length; i++) {
                     encoded += "%" + ("0" + binary.charCodeAt(i).toString(16)).slice(-2);
@@ -942,13 +944,20 @@ actual object PluginRepository {
                             var config = JSON.parse(__sky_base64_utf8(url.slice("MAGIC_PROXY_v2".length)));
                             if (config && typeof config.url === "string" && /^https?:\/\//i.test(config.url)) {
                                 url = config.url;
-                                if (config.headers && typeof config.headers === "object") {
-                                    headers = __sky_merge_headers(headers, config.headers);
-                                }
-                                var options = config.options || config;
-                                if (typeof options.referer === "string" && options.referer &&
+                                var options = config.options && typeof config.options === "object"
+                                    ? config.options : config;
+                                var request = config.request && typeof config.request === "object"
+                                    ? config.request : {};
+                                var proxyHeaders = __sky_merge_headers(
+                                    config.headers || {},
+                                    request.headers || {}
+                                );
+                                proxyHeaders = __sky_merge_headers(proxyHeaders, options.headers || {});
+                                headers = __sky_merge_headers(headers, proxyHeaders);
+                                var referer = options.referer || request.referer || config.referer;
+                                if (typeof referer === "string" && referer &&
                                     !Object.keys(headers).some(function(key) { return key.toLowerCase() === "referer"; })) {
-                                    headers = __sky_merge_headers(headers, { Referer: options.referer });
+                                    headers = __sky_merge_headers(headers, { Referer: referer });
                                 }
                             }
                         } catch (_) {}
