@@ -96,18 +96,26 @@ internal fun PluginRuntimeResult.toStreamItem(
         size?.takeIf { it.isNotBlank() },
         language?.takeIf { it.isNotBlank() },
     )
-    val requestHeaders = headers
-        .orEmpty()
-        .mapNotNull { (key, value) ->
+    val streamClearKeys = clearKeys?.takeIf { it.isNotBlank() }
+        ?: if (!drmKid.isNullOrBlank() && !drmKey.isNullOrBlank()) "$drmKid:$drmKey" else null
+    fun sanitizeHeaders(source: Map<String, String>?): Map<String, String> =
+        source.orEmpty().mapNotNull { (key, value) ->
             val headerName = key.trim()
             val headerValue = value.trim()
-            if (headerName.isBlank() || headerValue.isBlank() || headerName.equals("Range", ignoreCase = true)) {
-                null
-            } else {
-                headerName to headerValue
-            }
-        }
-        .toMap()
+            if (headerName.isBlank() || headerValue.isBlank() ||
+                headerName.equals("Range", ignoreCase = true) ||
+                headerName.equals("Content-Length", ignoreCase = true)) null
+            else headerName to headerValue
+        }.toMap()
+    val combinedRequestHeaders = headers.orEmpty().toMutableMap()
+    proxyRequestHeaders.orEmpty().forEach { (name, value) ->
+        combinedRequestHeaders.keys
+            .firstOrNull { it.equals(name, ignoreCase = true) }
+            ?.let(combinedRequestHeaders::remove)
+        combinedRequestHeaders[name] = value
+    }
+    val requestHeaders = sanitizeHeaders(combinedRequestHeaders)
+    val responseHeaders = sanitizeHeaders(proxyResponseHeaders)
 
     return StreamItem(
         name = name ?: title,
@@ -118,13 +126,18 @@ internal fun PluginRuntimeResult.toStreamItem(
         addonName = addonName,
         addonId = addonId,
         streamType = normalizeStreamType(type),
-        behaviorHints = if (requestHeaders.isEmpty()) {
-            StreamBehaviorHints(clearKeys = clearKeys)
+        drmLicenseUrl = licenseUrl,
+        drmLicenseHeaders = licenseHeaders.orEmpty(),
+        behaviorHints = if (requestHeaders.isEmpty() && responseHeaders.isEmpty()) {
+            StreamBehaviorHints(clearKeys = streamClearKeys)
         } else {
             StreamBehaviorHints(
-                notWebReady = true,
-                proxyHeaders = StreamProxyHeaders(request = requestHeaders),
-                clearKeys = clearKeys,
+                notWebReady = requestHeaders.isNotEmpty(),
+                proxyHeaders = StreamProxyHeaders(
+                    request = requestHeaders.takeIf { it.isNotEmpty() },
+                    response = responseHeaders.takeIf { it.isNotEmpty() },
+                ),
+                clearKeys = streamClearKeys,
             )
         },
         externalSubtitles = subtitles?.map {

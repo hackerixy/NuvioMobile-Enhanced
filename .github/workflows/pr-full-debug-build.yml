@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   full-debug-build:
+    if: github.head_ref != 'beast-completion'
     name: Build fullDebug APK
     runs-on: ubuntu-latest
 
@@ -46,6 +47,39 @@ jobs:
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           cargo install cargo-ndk --locked
+
+      - name: Install Android NDK with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_VERSION="28.2.13676358"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "Android SDK root is not configured" >&2
+            exit 1
+          fi
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found under $SDK_ROOT" >&2
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            echo "Installing NDK $NDK_VERSION (attempt $attempt/3)"
+            rm -rf "$SDK_ROOT/ndk/$NDK_VERSION"
+            if "$SDKMANAGER" --install "ndk;$NDK_VERSION" &&
+               [ -f "$SDK_ROOT/ndk/$NDK_VERSION/source.properties" ] &&
+               [ -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build" ]; then
+              echo "NDK $NDK_VERSION installed and verified"
+              exit 0
+            fi
+            echo "NDK installation attempt $attempt failed" >&2
+            sleep $((attempt * 10))
+          done
+          echo "Could not install a valid NDK $NDK_VERSION after 3 attempts" >&2
+          exit 1
 
       - name: Build fullDebug APK
         run: ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace

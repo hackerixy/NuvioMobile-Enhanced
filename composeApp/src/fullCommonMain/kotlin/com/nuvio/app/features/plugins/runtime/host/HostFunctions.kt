@@ -10,6 +10,11 @@ import kotlinx.coroutines.delay
 
 private const val MAX_PLUGIN_TIMER_DELAY_MS = 60_000L
 
+// Installed only by the iOS runtime.
+internal object PluginCaptchaBridge {
+    var solve: (suspend (String, String) -> String)? = null
+}
+
 internal class HostFunctions(
     private val scraperId: String,
     private val scraperSettingsJson: String,
@@ -21,6 +26,14 @@ internal class HostFunctions(
     private val log = Logger.withTag("PluginRuntime")
 
     override fun register(runtime: QuickJs) {
+        runtime.asyncFunction("__plugin_solve_captcha") { args: Array<Any?> ->
+            val key = args.getOrNull(0)?.toString().orEmpty()
+            val url = args.getOrNull(1)?.toString().orEmpty()
+            val solver = PluginCaptchaBridge.solve
+                ?: error("Interactive CAPTCHA is unavailable on this platform")
+            solver(key, url)
+        }
+
         runtime.asyncFunction("__plugin_sleep") { args: Array<Any?> ->
             val durationMs = (args.getOrNull(0) as? Number)
                 ?.toLong()

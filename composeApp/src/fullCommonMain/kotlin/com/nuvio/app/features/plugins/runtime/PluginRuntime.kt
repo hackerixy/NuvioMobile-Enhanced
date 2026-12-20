@@ -2,6 +2,7 @@ package com.nuvio.app.features.plugins.runtime
 
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.plugins.PluginRuntimeResult
+import com.nuvio.app.features.player.writeTemporaryHlsPlaylist
 import com.nuvio.app.features.plugins.PluginStorage
 import com.nuvio.app.features.plugins.runtime.crypto.CryptoBridge
 import com.nuvio.app.features.plugins.runtime.dom.DomBridge
@@ -72,7 +73,7 @@ internal object PluginRuntime {
         // more extractor requests. Give these network-heavy adapters the full
         // plugin budget while keeping the tighter timeout for native scrapers.
         val timeoutMs = if (scraperId.contains(":skystream:")) {
-            PLUGIN_TIMEOUT_MS
+            300_000L
         } else {
             PLUGIN_SCRAPE_TIMEOUT_MS
         }
@@ -181,6 +182,101 @@ internal object PluginRuntime {
         }
     }
 
+    suspend fun getPluginCatalog(
+        code: String,
+        scraperId: String,
+    ): String? = withContext(Dispatchers.Default) {
+        InAppLogger.debug("Plugins/Runtime", "Load catalog scraper=$scraperId")
+        withTimeout(PLUGIN_TIMEOUT_MS) {
+            val jsRuntime = JsRuntime()
+            val deferred = CompletableDeferred<String?>()
+            val settingsMap = runCatching {
+                json.decodeFromString<Map<String, JsonElement>>(
+                    PluginStorage.loadScraperSettings(scraperId) ?: "{}",
+                )
+            }.getOrElse { emptyMap() }.toMutableMap()
+
+            try {
+                jsRuntime.use {
+                    HostApiRegistry().apply {
+                        addModule(
+                            HostFunctions(
+                                scraperId = scraperId,
+                                scraperSettingsJson = JsonObject(settingsMap).toString(),
+                                onResult = {},
+                                onPreferenceGet = { key -> settingsMap[key]?.toString() },
+                                onPreferenceSet = { key, value ->
+                                    val parsed = runCatching { json.parseToJsonElement(value) }
+                                        .getOrElse { JsonPrimitive(value) }
+                                    settingsMap[key] = parsed
+                                    PluginStorage.saveScraperSettings(scraperId, JsonObject(settingsMap).toString())
+                                },
+                            ),
+                        )
+                        addModule(FetchBridge())
+                        addModule(UrlBridge())
+                        addModule(CryptoBridge())
+                        addModule(DomBridge())
+                    }.registerAll(this)
+                    evaluate<Any?>(JsBindings.staticPolyfillCode)
+
+                    val wrappedCode = """
+                        var module = { exports: {} };
+                        var exports = module.exports;
+                        (function() {
+                            $code
+                        })();
+                    """.trimIndent()
+                    evaluate<Any?>(wrappedCode)
+
+                    val callCode = """
+                        (async function() {
+                            try {
+                                var exportsObject = (typeof module !== 'undefined' && module.exports) ? module.exports : globalThis;
+                                var getHome = exportsObject.getHome || globalThis.getHome;
+                                var getCatalog = exportsObject.getCatalog || globalThis.getCatalog;
+                                var home = null;
+                                // SkyStream Universe home providers expose getHome(); legacy
+                                // Nuvio providers expose getCatalog(). Prefer the native
+                                // Universe contract and retain the legacy fallback.
+                                if (typeof getHome === 'function') {
+                                    home = await getHome();
+                                } else if (typeof getCatalog === 'function') {
+                                    home = await getCatalog();
+                                }
+                                // Universe plugins may return a bare section array or
+                                // wrap it in a success/data, sections, or items object.
+                                if (home && !Array.isArray(home)) {
+                                    if (home.success === false) {
+                                        throw new Error(home.error || home.message || "SkyStream catalog request failed");
+                                    }
+                                    if (Array.isArray(home.data)) home = home.data;
+                                    else if (Array.isArray(home.sections)) home = home.sections;
+                                    else if (Array.isArray(home.items)) home = home.items;
+                                }
+                                __capture_catalog_result(JSON.stringify(Array.isArray(home) ? home : []));
+                            } catch (e) {
+                                console.error("getCatalog error:", e);
+                                __capture_catalog_result("[]");
+                            }
+                        })();
+                    """.trimIndent()
+                    
+                    function("__capture_catalog_result") { args: Array<Any?> ->
+                        deferred.complete(args.getOrNull(0)?.toString())
+                        null
+                    }
+                    
+                    evaluate<Any?>(callCode)
+                    deferred.await()
+                }
+            } catch (e: Exception) {
+                InAppLogger.warn("Plugins/Runtime", "Catalog failed scraper=$scraperId error=${InAppLogger.throwableSummary(e)}")
+                null
+            }
+        }
+    }
+
     private suspend fun executePluginInternal(
         code: String,
         tmdbId: String,
@@ -250,8 +346,10 @@ internal object PluginRuntime {
                             var result = await getStreams($tmdbIdArg, $mediaTypeArg, $seasonArg, $episodeArg);
                             __capture_result(JSON.stringify(result || []));
                         } catch (e) {
-                            console.error("getStreams error:", e && e.message ? e.message : e, e && e.stack ? e.stack : "");
-                            __capture_result(JSON.stringify([]));
+                            var message = e && e.message ? e.message : String(e);
+                            var stack = e && e.stack ? String(e.stack) : "";
+                            console.error("getStreams error:", message, stack);
+                            __capture_result(JSON.stringify({ __plugin_error: message, __plugin_stack: stack }));
                         }
                     })();
                 """.trimIndent()
@@ -274,15 +372,45 @@ internal object PluginRuntime {
     }
 
     private fun parseJsonResults(rawJson: String): List<PluginRuntimeResult> {
-        return runCatching {
-            val array = json.parseToJsonElement(rawJson) as? JsonArray ?: return emptyList()
-            array.mapNotNull { element ->
+        val root = runCatching { json.parseToJsonElement(rawJson) }
+            .getOrElse { error -> throw IllegalStateException("Plugin returned invalid JSON: ${error.message}", error) }
+        if (root is JsonObject) {
+            root["__plugin_error"]?.jsonPrimitive?.contentOrNull?.let { message ->
+                val stack = root["__plugin_stack"]?.jsonPrimitive?.contentOrNull
+                throw IllegalStateException(
+                    if (stack.isNullOrBlank()) message else "$message\n$stack",
+                )
+            }
+        }
+        fun unwrap(value: JsonElement, depth: Int = 0): JsonElement {
+            if (depth >= 5 || value !is JsonObject) return value
+            val nested = listOf("streams", "results", "sources", "links", "items", "videos", "files", "data", "result")
+                .firstNotNullOfOrNull { key -> value[key]?.takeIf { it !is JsonNull } }
+                ?: return value
+            return unwrap(nested, depth + 1)
+        }
+        val normalizedRoot = unwrap(root)
+        val array = when (normalizedRoot) {
+            is JsonArray -> normalizedRoot
+            is JsonObject -> if (
+                normalizedRoot["url"] != null || normalizedRoot["link"] != null ||
+                normalizedRoot["src"] != null || normalizedRoot["streamUrl"] != null ||
+                normalizedRoot["infoHash"] != null
+            ) JsonArray(listOf(normalizedRoot)) else
+                throw IllegalStateException("Plugin returned an unsupported stream response object")
+            else -> throw IllegalStateException("Plugin returned an unsupported stream response")
+        }
+        return array.mapNotNull { element ->
                 val item = element as? JsonObject ?: return@mapNotNull null
-                val url = when (val urlValue = item["url"]) {
+                val rawUrl = when (val urlValue = item["url"] ?: item["link"] ?: item["src"] ?: item["streamUrl"] ?: item["stream_url"]) {
                     is JsonPrimitive -> urlValue.contentOrNull?.takeIf { it.isNotBlank() }
                     is JsonObject -> urlValue["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                     else -> null
+                } ?: item.stringOrNull("infoHash")?.let { hash ->
+                    "magnet:?xt=urn:btih:$hash"
                 } ?: return@mapNotNull null
+                val inlinePlaylist = item.stringOrNull("inlinePlaylist")
+                val url = inlinePlaylist?.let(::writeTemporaryHlsPlaylist) ?: rawUrl
 
                 val headers = (item["headers"] as? JsonObject)
                     ?.mapNotNull { (key, value) ->
@@ -294,8 +422,11 @@ internal object PluginRuntime {
                 val subtitles = (item["subtitles"] as? JsonArray)?.mapNotNull { subElement ->
                     val subObj = subElement as? JsonObject ?: return@mapNotNull null
                     val subUrl = subObj["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val subLang = subObj["language"]?.jsonPrimitive?.contentOrNull ?: "Unknown"
+                    val subLang = subObj["language"]?.jsonPrimitive?.contentOrNull
+                        ?: subObj["lang"]?.jsonPrimitive?.contentOrNull
+                        ?: "Unknown"
                     val subName = subObj["name"]?.jsonPrimitive?.contentOrNull
+                        ?: subObj["label"]?.jsonPrimitive?.contentOrNull
                     val subHeaders = (subObj["headers"] as? JsonObject)
                         ?.mapNotNull { (key, value) ->
                             value.jsonPrimitive.contentOrNull?.let { key to it }
@@ -324,13 +455,34 @@ internal object PluginRuntime {
                     infoHash = item.stringOrNull("infoHash"),
                     headers = headers,
                     subtitles = subtitles,
-                    clearKeys = (item["clearKeys"] ?: (item["behaviorHints"] as? JsonObject)?.get("clearKeys")).toStreamClearKeys(),
+                    clearKeys = (
+                        item["clearKeys"]
+                            ?: (item["behaviorHints"] as? JsonObject)?.get("clearKeys")
+                            ?: item.stringOrNull("drmKid")?.let { kid ->
+                                item.stringOrNull("drmKey")?.let { key ->
+                                    JsonObject(mapOf(kid to JsonPrimitive(key)))
+                                }
+                            }
+                    ).toStreamClearKeys(),
                     drmKid = item.stringOrNull("drmKid"),
                     drmKey = item.stringOrNull("drmKey"),
                     licenseUrl = item.stringOrNull("licenseUrl"),
+                    licenseHeaders = (item["licenseHeaders"] as? JsonObject)
+                        ?.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }
+                        ?.toMap()
+                        ?.takeIf { it.isNotEmpty() },
+                    proxyRequestHeaders = ((item["behaviorHints"] as? JsonObject)
+                        ?.get("proxyHeaders") as? JsonObject)
+                        ?.get("request")?.let { it as? JsonObject }
+                        ?.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }
+                        ?.toMap()?.takeIf { it.isNotEmpty() },
+                    proxyResponseHeaders = ((item["behaviorHints"] as? JsonObject)
+                        ?.get("proxyHeaders") as? JsonObject)
+                        ?.get("response")?.let { it as? JsonObject }
+                        ?.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }
+                        ?.toMap()?.takeIf { it.isNotEmpty() },
                 )
             }.filter { it.url.isNotBlank() }
-        }.getOrElse { emptyList() }
     }
 
     private fun JsonObject.stringOrNull(key: String): String? =

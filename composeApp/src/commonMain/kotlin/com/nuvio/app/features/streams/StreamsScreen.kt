@@ -881,7 +881,13 @@ internal fun StreamList(
             !hasAnyStreams && !uiState.isAnyLoading -> {
                 if (sharedStream == null) {
                     item {
-                        EmptyStateBlock(reason = uiState.emptyStateReason)
+                        EmptyStateBlock(
+                            reason = uiState.emptyStateReason,
+                            detail = uiState.groups
+                                .mapNotNull { it.error?.takeIf(String::isNotBlank) }
+                                .firstOrNull()
+                                ?.take(240),
+                        )
                     }
                 }
             }
@@ -1419,6 +1425,7 @@ private fun LoadingStateBlock(
 @Composable
 private fun EmptyStateBlock(
     reason: StreamsEmptyStateReason?,
+    detail: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val title: String
@@ -1470,6 +1477,14 @@ private fun EmptyStateBlock(
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.Center,
         )
+        if (reason == StreamsEmptyStateReason.StreamFetchFailed && !detail.isNullOrBlank()) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

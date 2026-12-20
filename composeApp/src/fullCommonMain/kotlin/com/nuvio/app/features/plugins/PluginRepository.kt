@@ -11,6 +11,7 @@ import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tmdb.TmdbService
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -819,6 +820,12 @@ actual object PluginRepository {
         displayName: String,
         providerId: String? = null,
     ): String {
+        // The adapter resolves a TMDB ID to a title before invoking the
+        // text-search based SkyStream provider API. Use the same configured
+        // key as the rest of Nuvio; the old JS helper was never defined.
+        val tmdbApiKeyJson = kotlinx.serialization.json.JsonPrimitive(
+            TmdbSettingsRepository.effectiveApiKey(),
+        ).toString()
         val manifestJson = kotlinx.serialization.json.buildJsonObject {
             put("baseUrl", plugin.baseUrl ?: "")
             put("domains", kotlinx.serialization.json.JsonArray(
@@ -840,6 +847,7 @@ actual object PluginRepository {
         val pluginNameJson = kotlinx.serialization.json.JsonPrimitive(plugin.name).toString()
         return """
             globalThis.manifest = $manifestJson;
+            function __get_tmdb_api_key() { return $tmdbApiKeyJson; }
             globalThis.providerId = manifest.providerId || "default";
             globalThis.PROVIDER_ID = globalThis.providerId;
 
@@ -896,6 +904,83 @@ actual object PluginRepository {
                 });
                 return output;
             }
+            function __sky_merge_headers(base, overrides) {
+                var merged = __sky_normalize_headers(base || {});
+                var next = __sky_normalize_headers(overrides || {});
+                Object.keys(next).forEach(function(name) {
+                    var existing = Object.keys(merged).find(function(key) {
+                        return key.toLowerCase() === name.toLowerCase();
+                    });
+                    if (existing) delete merged[existing];
+                    merged[name] = next[name];
+                });
+                return merged;
+            }
+            function __sky_base64_utf8(value) {
+                var encodedInput = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+                while (encodedInput.length % 4) encodedInput += "=";
+                var binary = atob(encodedInput);
+                var encoded = "";
+                for (var i = 0; i < binary.length; i++) {
+                    encoded += "%" + ("0" + binary.charCodeAt(i).toString(16)).slice(-2);
+                }
+                try { return decodeURIComponent(encoded); }
+                catch (_) { return binary; }
+            }
+            // SkyStream special proxy URLs carry their target in base64. Nuvio's
+            // player can request the decoded URL directly with the stream headers.
+            function __sky_resolve_magic_url(rawUrl, fallbackHeaders) {
+                var url = String(rawUrl || "");
+                var headers = __sky_normalize_headers(fallbackHeaders || {});
+                var proxyHeaders = null;
+                var inlinePlaylist = null;
+                if (url.indexOf("magic_m3u8:") === 0) {
+                    try {
+                        var playlist = __sky_base64_utf8(url.slice("magic_m3u8:".length));
+                        if (playlist.indexOf("#EXTM3U") !== -1) inlinePlaylist = playlist;
+                    } catch (_) {}
+                } else {
+                    var prefix = null;
+                    if (url.indexOf("MAGIC_PROXY_v1") === 0) prefix = "MAGIC_PROXY_v1";
+                    else if (url.indexOf("MAGIC_PROXY:") === 0) prefix = "MAGIC_PROXY:";
+                    if (prefix) {
+                        try {
+                            var decoded = __sky_base64_utf8(url.slice(prefix.length)).trim();
+                            if (/^https?:\/\//i.test(decoded)) url = decoded;
+                        } catch (_) {}
+                    } else if (url.indexOf("MAGIC_PROXY_v2") === 0) {
+                        try {
+                            var config = JSON.parse(__sky_base64_utf8(url.slice("MAGIC_PROXY_v2".length)));
+                            if (config && typeof config.url === "string" && /^https?:\/\//i.test(config.url)) {
+                                url = config.url;
+                                var options = config.options && typeof config.options === "object"
+                                    ? config.options : config;
+                                var request = config.request && typeof config.request === "object"
+                                    ? config.request : {};
+                                var proxyHeaders = __sky_merge_headers(
+                                    config.headers || {},
+                                    request.headers || {}
+                                );
+                                proxyHeaders = __sky_merge_headers(proxyHeaders, options.headers || {});
+                                headers = __sky_merge_headers(headers, proxyHeaders);
+                                var referer = options.referer || request.referer || config.referer;
+                                if (typeof referer === "string" && referer &&
+                                    !Object.keys(headers).some(function(key) { return key.toLowerCase() === "referer"; })) {
+                                    headers = __sky_merge_headers(headers, { Referer: referer });
+                                }
+                                var rawProxyHeaders = options.proxyHeaders || request.proxyHeaders || config.proxyHeaders;
+                                if (rawProxyHeaders && typeof rawProxyHeaders === "object") {
+                                    proxyHeaders = {
+                                        request: __sky_normalize_headers(rawProxyHeaders.request || {}),
+                                        response: __sky_normalize_headers(rawProxyHeaders.response || {})
+                                    };
+                                }
+                            }
+                        } catch (_) {}
+                    }
+                }
+                return { url: url, headers: headers, proxyHeaders: proxyHeaders, inlinePlaylist: inlinePlaylist };
+            }
             function __sky_form_body(body, headers) {
                 if (body == null) return "";
                 if (typeof body !== "object") {
@@ -927,8 +1012,17 @@ actual object PluginRepository {
                 var fetchOptions = { method: "GET", headers: requestHeaders };
                 if (options && options.followRedirects === false) fetchOptions.redirect = "manual";
                 else if (options && options.redirect) fetchOptions.redirect = options.redirect;
-                var response = await fetch(url, fetchOptions);
-                var result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                var result;
+                try {
+                    var response = await fetch(url, fetchOptions);
+                    result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                } catch (error) {
+                    var message = String(error && error.message || error);
+                    result = __sky_hybrid_response({
+                        body: message, status: 500, statusCode: 500, code: 500,
+                        ok: false, headers: {}, url: String(url), finalUrl: String(url)
+                    });
+                }
                 if (typeof callback === "function") callback(result);
                 return result;
             };
@@ -966,8 +1060,17 @@ actual object PluginRepository {
                 };
                 if (redirectMode) fetchOptions.redirect = redirectMode;
                 else if (!followRedirects) fetchOptions.redirect = "manual";
-                var response = await fetch(url, fetchOptions);
-                var result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                var result;
+                try {
+                    var response = await fetch(url, fetchOptions);
+                    result = __sky_hybrid_response(__sky_response(response, await response.text()));
+                } catch (error) {
+                    var message = String(error && error.message || error);
+                    result = __sky_hybrid_response({
+                        body: message, status: 500, statusCode: 500, code: 500,
+                        ok: false, headers: {}, url: String(url), finalUrl: String(url)
+                    });
+                }
                 if (typeof callback === "function") callback(result);
                 return result;
             };
@@ -989,7 +1092,11 @@ actual object PluginRepository {
                             finalUrl: result.finalUrl
                         };
                     } catch (error) {
-                        return { body: "", status: 0, statusCode: 0, code: 0, ok: false, headers: {}, url: "", finalUrl: "" };
+                        var message = String(error && error.message || error);
+                        return {
+                            body: message, status: 500, statusCode: 500, code: 500,
+                            ok: false, headers: {}, url: String(request.url || ""), finalUrl: String(request.url || "")
+                        };
                     }
                 }));
             };
@@ -1014,7 +1121,7 @@ actual object PluginRepository {
             };
             globalThis.writePreference = globalThis.setPreference;
             globalThis.solveCaptcha = async function(siteKey, url) {
-                throw new Error("Interactive CAPTCHA solving is not available in this SkyStream compatibility runtime");
+                return await __plugin_solve_captcha(String(siteKey || ""), String(url || ""));
             };
             globalThis.registerSettings = function(layout) {
                 globalThis.getSettings = typeof layout === "function"
@@ -1025,9 +1132,10 @@ actual object PluginRepository {
 
             // Dean Edwards P.A.C.K.E.R. decoder for obfuscated provider scripts.
             function __sky_unpack_literal(value) {
-                return value.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, function(_, code) {
+                return value.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[0-7]{1,3}|.)/g, function(_, code) {
                     if (code.charAt(0) === "u") return String.fromCharCode(parseInt(code.slice(1), 16));
                     if (code.charAt(0) === "x") return String.fromCharCode(parseInt(code.slice(1), 16));
+                    if (/^[0-7]{1,3}$/.test(code)) return String.fromCharCode(parseInt(code, 8));
                     return ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v" })[code] || code;
                 });
             }
@@ -1051,14 +1159,104 @@ actual object PluginRepository {
             }
             globalThis.getAndUnpack = function(input) {
                 var source = String(input || "");
-                var pattern = /eval\s*\(\s*function\s*\(p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*d\s*\)\s*\{[\s\S]*?\}\s*\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\.split\(\s*['"]\|['"]\s*\)(?:\s*,\s*[^)]*)?\s*\)\s*\)/g;
-                function literal(token) { return __sky_unpack_literal(token.slice(1, -1)); }
+                function skipWhitespace(value, index) {
+                    while (index < value.length && /\s/.test(value.charAt(index))) index++;
+                    return index;
+                }
+                function matchingDelimiter(value, start, opening, closing) {
+                    var depth = 0, quote = null, escaped = false, lineComment = false, blockComment = false;
+                    for (var i = start; i < value.length; i++) {
+                        var ch = value.charAt(i), nextChar = value.charAt(i + 1);
+                        if (lineComment) { if (ch === "\n" || ch === "\r") lineComment = false; continue; }
+                        if (blockComment) { if (ch === "*" && nextChar === "/") { blockComment = false; i++; } continue; }
+                        if (quote) {
+                            if (escaped) escaped = false;
+                            else if (ch === "\\") escaped = true;
+                            else if (ch === quote) quote = null;
+                            continue;
+                        }
+                        if (ch === "'" || ch === '"' || ch === "`") { quote = ch; continue; }
+                        if (ch === "/" && nextChar === "/") { lineComment = true; i++; continue; }
+                        if (ch === "/" && nextChar === "*") { blockComment = true; i++; continue; }
+                        if (ch === opening) depth++;
+                        else if (ch === closing && --depth === 0) return i;
+                    }
+                    return -1;
+                }
+                function readQuoted(value, index) {
+                    var quote = value.charAt(index);
+                    if (quote !== "'" && quote !== '"') return null;
+                    var escaped = false;
+                    for (var i = index + 1; i < value.length; i++) {
+                        var ch = value.charAt(i);
+                        if (escaped) escaped = false;
+                        else if (ch === "\\") escaped = true;
+                        else if (ch === quote) return { value: __sky_unpack_literal(value.slice(index + 1, i)), end: i + 1 };
+                    }
+                    return null;
+                }
+                function unpackOne(value) {
+                    var startPattern = /eval\s*\(\s*function\s*\(/g;
+                    var match;
+                    while ((match = startPattern.exec(value)) !== null) {
+                        var evalStart = match.index;
+                        var paramsEnd = value.indexOf(")", startPattern.lastIndex);
+                        if (paramsEnd < 0) continue;
+                        var bodyStart = skipWhitespace(value, paramsEnd + 1);
+                        if (value.charAt(bodyStart) !== "{") continue;
+                        var bodyEnd = matchingDelimiter(value, bodyStart, "{", "}");
+                        if (bodyEnd < 0) continue;
+                        var callStart = skipWhitespace(value, bodyEnd + 1);
+                        if (value.charAt(callStart) !== "(") continue;
+                        var argsStart = skipWhitespace(value, callStart + 1);
+                        var payload = readQuoted(value, argsStart);
+                        if (!payload) continue;
+                        var cursor = skipWhitespace(value, payload.end);
+                        if (value.charAt(cursor++) !== ",") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var radixMatch = /^\d+/.exec(value.slice(cursor));
+                        if (!radixMatch) continue;
+                        var radix = Number(radixMatch[0]);
+                        cursor = skipWhitespace(value, cursor + radixMatch[0].length);
+                        if (value.charAt(cursor++) !== ",") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var countMatch = /^\d+/.exec(value.slice(cursor));
+                        if (!countMatch) continue;
+                        var count = Number(countMatch[0]);
+                        cursor = skipWhitespace(value, cursor + countMatch[0].length);
+                        if (value.charAt(cursor++) !== ",") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var dictionary = readQuoted(value, cursor);
+                        if (!dictionary) continue;
+                        cursor = skipWhitespace(value, dictionary.end);
+                        if (value.slice(cursor, cursor + 6) !== ".split") continue;
+                        cursor = skipWhitespace(value, cursor + 6);
+                        if (value.charAt(cursor++) !== "(") continue;
+                        cursor = skipWhitespace(value, cursor);
+                        var separator = readQuoted(value, cursor);
+                        if (!separator || separator.value !== "|") continue;
+                        cursor = skipWhitespace(value, separator.end);
+                        if (value.charAt(cursor++) !== ")") continue;
+                        var callEnd = matchingDelimiter(value, callStart, "(", ")");
+                        if (callEnd < 0) continue;
+                        var evalEnd = skipWhitespace(value, callEnd + 1);
+                        if (value.charAt(evalEnd) !== ")") continue;
+                        return {
+                            start: evalStart,
+                            end: evalEnd + 1,
+                            value: __sky_decode_packer(payload.value, radix, count, dictionary.value)
+                        };
+                    }
+                    return null;
+                }
                 var previous;
                 do {
                     previous = source;
-                    source = source.replace(pattern, function(match, payload, radix, count, dictionary) {
-                        return __sky_decode_packer(literal(payload), radix, count, literal(dictionary));
-                    });
+                    var unpacked = unpackOne(source);
+                    while (unpacked) {
+                        source = source.slice(0, unpacked.start) + unpacked.value + source.slice(unpacked.end);
+                        unpacked = unpackOne(source);
+                    }
                 } while (source !== previous);
                 return source;
             };
@@ -1111,6 +1309,41 @@ actual object PluginRepository {
                         else if (result !== undefined) finish(result);
                     } catch (error) { fail(error); }
                 });
+            }
+            // Universe providers do not all use the same response envelope.
+            // Normalize arrays, {data}, {result}, {items}, and {streams} before
+            // selecting a title, episode, or playable stream.
+            function __sky_payload(value) {
+                var current = value;
+                for (var depth = 0; depth < 5 && current && typeof current === "object" && !Array.isArray(current); depth++) {
+                    if (current.success === false || current.ok === false) {
+                        throw new Error(current.error || current.message || "SkyStream provider request failed");
+                    }
+                    var next = current.data != null ? current.data
+                        : (current.result != null ? current.result
+                            : (current.payload != null ? current.payload : null));
+                    if (next == null || next === current) break;
+                    current = next;
+                }
+                return current;
+            }
+            function __sky_items(value, keys) {
+                var current = __sky_payload(value);
+                if (Array.isArray(current)) return current;
+                if (!current || typeof current !== "object") return [];
+                // Some Universe extractors return one playable source instead of
+                // wrapping it in an array; retain that source rather than dropping it.
+                if (current.url || current.link || current.file || current.src || current.streamUrl ||
+                    current.stream_url || current.infoHash) return [current];
+                for (var i = 0; i < keys.length; i++) {
+                    if (Array.isArray(current[keys[i]])) return current[keys[i]];
+                    if (current[keys[i]] && typeof current[keys[i]] === "object") {
+                        var nested = current[keys[i]];
+                        if (nested.url || nested.link || nested.file || nested.src || nested.streamUrl ||
+                            nested.stream_url || nested.infoHash) return [nested];
+                    }
+                }
+                return [];
             }
             globalThis.nativeMd5 = function(value) {
                 return CryptoJS.MD5(String(value)).toString(CryptoJS.enc.Hex);
@@ -1193,6 +1426,84 @@ actual object PluginRepository {
                 getLanguage: function() { return "en"; },
                 getRegion: function() { return "US"; }
             };
+            // SkyStream's extractor package exposes M3u8Helper. Keep the same API available
+            // to plugins that do not bundle that helper, including the audio-group safeguards.
+            if (!globalThis.M3u8Helper) {
+                globalThis.M3u8Helper = {
+                    getM3U8Qualities: async function(masterUrl, headers) {
+                        try {
+                            var response = await globalThis.http_get(masterUrl, headers || {});
+                            var body = response && response.body || "";
+                            if (!response || response.status !== 200 || body.indexOf("#EXTM3U") === -1) return [];
+                            var lines = body.split(/\r?\n/).map(function(line) { return line.trim(); });
+                            function attributes(line) {
+                                var result = {};
+                                var source = line.slice(line.indexOf(":") + 1);
+                                var pattern = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g;
+                                var match;
+                                while ((match = pattern.exec(source)) !== null) {
+                                    result[match[1]] = match[2].replace(/^"(.*)"$/, "$1");
+                                }
+                                return result;
+                            }
+                            function makeLink(url, name, quality) {
+                                return { name: name, source: "M3u8Helper", url: url, quality: quality,
+                                    type: "m3u8", headers: headers || {} };
+                            }
+                            var hasVariants = lines.some(function(line) { return line.indexOf("#EXT-X-STREAM-INF") === 0; });
+                            var hasIFrameVariants = lines.some(function(line) {
+                                return line.indexOf("#EXT-X-I-FRAME-STREAM-INF") === 0;
+                            });
+                            if (!hasVariants) {
+                                return hasIFrameVariants ? [] : [makeLink(masterUrl, "M3U8", 400)];
+                            }
+                            var separateAudio = {};
+                            lines.forEach(function(line) {
+                                if (line.indexOf("#EXT-X-MEDIA:") !== 0) return;
+                                var media = attributes(line);
+                                if (media.TYPE === "AUDIO" && media["GROUP-ID"] && media.URI) {
+                                    separateAudio[media["GROUP-ID"]] = true;
+                                }
+                            });
+                            var variants = [];
+                            var pending = null;
+                            lines.forEach(function(line) {
+                                if (line.indexOf("#EXT-X-STREAM-INF") === 0) {
+                                    pending = attributes(line);
+                                } else if (pending && line && line.charAt(0) !== "#") {
+                                    var resolution = /^\d+x(\d+)$/.exec(pending.RESOLUTION || "");
+                                    var height = resolution ? parseInt(resolution[1], 10) :
+                                        (/4k/i.test(pending.NAME || "") ? 2160 : parseInt(String(pending.NAME || "").replace(/p/i, ""), 10));
+                                    if (!isFinite(height) || height <= 0) height = 400;
+                                    variants.push({ url: new URL(line, masterUrl).toString(), quality: height,
+                                        bandwidth: parseInt(pending.BANDWIDTH || "0", 10) || 0,
+                                        audioGroup: pending.AUDIO });
+                                    pending = null;
+                                }
+                            });
+                            // A variant backed by a separate AUDIO rendition is silent when
+                            // played on its own. In that case preserve the master playlist.
+                            if (variants.some(function(variant) {
+                                return variant.audioGroup && separateAudio[variant.audioGroup];
+                            })) return [makeLink(masterUrl, "Auto", 400)];
+                            var best = {};
+                            variants.forEach(function(variant) {
+                                var key = String(variant.quality);
+                                if (!best[key] || variant.bandwidth > best[key].bandwidth) best[key] = variant;
+                            });
+                            var split = Object.keys(best).map(function(key) { return best[key]; })
+                                .sort(function(a, b) { return b.quality - a.quality; })
+                                .map(function(variant) {
+                                    return makeLink(variant.url, String(variant.quality) + "p", variant.quality);
+                                });
+                            return [makeLink(masterUrl, "Auto", 400)].concat(split);
+                        } catch (error) {
+                            try { console.error("[M3u8Helper] getM3U8Qualities failed:", error); } catch (ignored) {}
+                            return [];
+                        }
+                    }
+                };
+            }
             // Generic fallback for extractor links when a bundled provider does not
             // ship a host-specific skystream-extractors implementation.
             if (typeof globalThis.loadExtractor !== "function") {
@@ -1220,11 +1531,14 @@ actual object PluginRepository {
                         });
                         if (subtitleTracks.length) {
                             stream.subtitles = subtitleTracks.map(function(subtitle) {
+                                var resolvedSubtitle = __sky_resolve_magic_url(
+                                    subtitle.url, __sky_merge_headers(stream.headers || {}, subtitle.headers || {})
+                                );
                                 return {
-                                    url: subtitle.url,
+                                    url: resolvedSubtitle.url,
                                     language: subtitle.language || subtitle.name || "und",
                                     name: subtitle.name || null,
-                                    headers: pageUrl ? { Referer: pageUrl } : {}
+                                    headers: resolvedSubtitle.headers
                                 };
                             });
                         }
@@ -1347,7 +1661,15 @@ actual object PluginRepository {
                             if (body.indexOf("p,a,c,k,e,d") !== -1) body = globalThis.getAndUnpack(body);
                             var fileMatch = /file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/i.exec(body);
                             if (!fileMatch) return [];
-                            return [makeStream(fileMatch[1], "https://filemoon.sx", "Filemoon", "m3u8")];
+                            var filemoonHeaders = { Referer: "https://filemoon.sx" };
+                            var filemoonUrl = new URL(fileMatch[1], pageUrl).toString();
+                            var filemoonStreams = await globalThis.M3u8Helper.getM3U8Qualities(filemoonUrl, filemoonHeaders);
+                            return (filemoonStreams || []).map(function(link) {
+                                var stream = makeStream(link.url, "https://filemoon.sx", "Filemoon", "m3u8");
+                                stream.quality = link.name === "Auto" ? "Auto" :
+                                    (Number(link.quality) === 400 ? undefined : Number(link.quality));
+                                return stream;
+                            });
                         }
                         if (/dood|doodstream/.test(host)) {
                             response = await http_get(pageUrl, requestHeaders);
@@ -1476,6 +1798,23 @@ actual object PluginRepository {
                 };
             }
             $source
+            // Bundled SkyStream plugins may expose their API as top-level lexical
+            // functions/consts instead of assigning to globalThis or module.exports.
+            // Bridge both module styles into the stable adapter API used below.
+            var __sky_exports = (typeof module !== "undefined" && module.exports) || {};
+            var __sky_default_exports = __sky_exports.default || {};
+            function __sky_bind_api(name, localValue) {
+                var candidate = localValue ||
+                    (typeof __sky_exports[name] === "function" ? __sky_exports[name] : null) ||
+                    (typeof __sky_default_exports[name] === "function" ? __sky_default_exports[name] : null) ||
+                    (typeof globalThis[name] === "function" ? globalThis[name] : null);
+                if (typeof candidate === "function") globalThis[name] = candidate;
+            }
+            __sky_bind_api("getHome", typeof getHome === "function" ? getHome : null);
+            __sky_bind_api("search", typeof search === "function" ? search : null);
+            __sky_bind_api("load", typeof load === "function" ? load : null);
+            __sky_bind_api("loadStreams", typeof loadStreams === "function" ? loadStreams : null);
+            __sky_bind_api("getSettings", typeof getSettings === "function" ? getSettings : null);
             if (typeof globalThis.getSettings === "function") {
                 globalThis.onSettings = async function() {
                     var layout = await globalThis.getSettings();
@@ -1494,6 +1833,13 @@ actual object PluginRepository {
                     });
                 };
             }
+            globalThis.getCatalog = async function() {
+                if (typeof globalThis.getHome !== "function") return [];
+                var response = await __sky_invoke(globalThis.getHome, []);
+                if (Array.isArray(response)) return response;
+                if (response && response.success && Array.isArray(response.data)) return response.data;
+                return [];
+            };
             globalThis.getStreams = async function(tmdbId, mediaType, season, episode) {
                 var key = __get_tmdb_api_key();
                 var requestedType = String(mediaType || "movie").toLowerCase();
@@ -1509,23 +1855,43 @@ actual object PluginRepository {
                         "?api_key=" + encodeURIComponent(key)
                     );
                 }
-                if (!metadataResponse.ok) return [];
+                if (!metadataResponse.ok) throw new Error("TMDB metadata request failed (" + metadataResponse.status + ")");
                 var metadata = await metadataResponse.json();
-                var title = metadata.title || metadata.name;
-                if (!title) return [];
-                var searchArgs = globalThis.search.length >= 3 ? [title, 1] : [title];
+                var title = metadata.title || metadata.name || metadata.original_title || metadata.original_name;
+                if (!title) throw new Error("TMDB metadata response did not contain a title");
+                // SkyStream has two supported search contracts:
+                //   search(query, cb)
+                //   search(query, page, cb)
+                // A blind arity >= 2 check mistakes the callback in the first
+                // contract for a page number, so the callback is never invoked.
+                function __sky_search_args(fn, query) {
+                    if (fn.length >= 3) return [query, 1];
+                    if (fn.length === 2) {
+                        var signature = "";
+                        try { signature = Function.prototype.toString.call(fn); } catch (_) {}
+                        var parameterText = (signature.match(/^[^(]*\(([^)]*)\)/) || [])[1] || "";
+                        var secondParameter = parameterText.split(",")[1] || "";
+                        if (/cb|callback|done|complete|success|resolve/i.test(secondParameter.trim())) {
+                            return [query];
+                        }
+                        return [query, 1];
+                    }
+                    return [query];
+                }
+                var searchArgs = __sky_search_args(globalThis.search, title);
                 var searchResponse = await __sky_invoke(globalThis.search, searchArgs);
-                var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
-                    ? searchResponse.data : [];
-                if (!candidates.length) return [];
+                var candidates = __sky_items(searchResponse, ["results", "items", "list", "providers", "titles"]);
+
+                if (!candidates.length) throw new Error("SkyStream search returned no title candidates for: " + title);
                 function normalizeTitle(value) {
-                    return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+                    return String(value || "").toLowerCase().replace(/[^a-z0-9\u0080-\uFFFF]+/g, "");
                 }
                 var normalizedTitle = normalizeTitle(title);
+                if (!normalizedTitle) { console.warn("SkyStream title cannot be matched"); return []; }
                 var releaseDate = metadata.release_date || metadata.first_air_date || "";
                 var releaseYear = String(releaseDate).slice(0, 4);
                 var rankedCandidates = candidates.map(function(candidate) {
-                    var candidateTitle = normalizeTitle(candidate.title || candidate.name || candidate.originalTitle);
+                    var candidateTitle = normalizeTitle(candidate.title || candidate.name || candidate.originalTitle || candidate.original_title || candidate.label);
                     var score = 0;
                     if (candidateTitle === normalizedTitle) score = 100;
                     else if (candidateTitle && normalizedTitle &&
@@ -1534,58 +1900,127 @@ actual object PluginRepository {
                     if (releaseYear && candidateYear && candidateYear !== releaseYear) score -= 20;
                     return { candidate: candidate, score: score };
                 }).sort(function(left, right) { return right.score - left.score; });
-                var item = rankedCandidates.length && rankedCandidates[0].score >= 45
+                // Search endpoints commonly return one exact result without a
+                // comparable title field; in that case the sole result is the
+                // best available match and should not be discarded.
+                var item = rankedCandidates.length && (rankedCandidates[0].score >= 45 || candidates.length === 1)
                     ? rankedCandidates[0].candidate : null;
-                if (!item || !item.url) return [];
-                var detailResponse = await __sky_invoke(globalThis.load, [item.url]);
-                var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
-                var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
+                var itemUrl = item && (item.url || item.link || item.href || item.detailUrl || item.detail_url);
+                if (!item || !itemUrl) throw new Error("SkyStream search returned results, but no matching title detail URL was found");
+                var detailResponse = await __sky_invoke(globalThis.load, [itemUrl]);
+                var detail = __sky_payload(detailResponse);
+                if (Array.isArray(detail)) detail = detail[0] || null;
+                var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes.slice() : [];
+                if (!episodes.length && detail) {
+                    ["episodeList", "episode_list", "videos", "entries"].forEach(function(key) {
+                        if (Array.isArray(detail[key])) episodes = episodes.concat(detail[key]);
+                    });
+                }
+                // Some providers return episodes nested under season objects rather
+                // than as one flat array. Flatten those without losing season context.
+                var seasonGroups = detail && (detail.seasons || detail.seasonList || detail.season_list);
+                if (Array.isArray(seasonGroups)) {
+                    seasonGroups.forEach(function(seasonEntry) {
+                        if (!seasonEntry) return;
+                        var nestedEpisodes = seasonEntry.episodes || seasonEntry.episodeList || seasonEntry.episode_list;
+                        if (!Array.isArray(nestedEpisodes)) return;
+                        var parentSeason = seasonEntry.season != null ? seasonEntry.season
+                            : (seasonEntry.seasonNumber != null ? seasonEntry.seasonNumber : seasonEntry.number);
+                        nestedEpisodes.forEach(function(episodeEntry) {
+                            if (!episodeEntry || typeof episodeEntry !== "object") return;
+                            episodes.push(Object.assign({ __parentSeason: parentSeason }, episodeEntry));
+                        });
+                    });
+                }
+                function episodeSeason(entry) {
+                    var value = entry.season != null ? entry.season
+                        : (entry.seasonNumber != null ? entry.seasonNumber
+                            : (entry.season_number != null ? entry.season_number
+                                : (entry.s != null ? entry.s : entry.__parentSeason)));
+                    return Number(value == null ? 0 : value);
+                }
+                function episodeNumber(entry) {
+                    var value = entry.episode != null ? entry.episode
+                        : (entry.episodeNumber != null ? entry.episodeNumber
+                            : (entry.episode_number != null ? entry.episode_number
+                                : (entry.episodeNo != null ? entry.episodeNo
+                                    : (entry.ep != null ? entry.ep : entry.number))));
+                    if (value && typeof value === "object") value = value.number || value.episode || value.id;
+                    if (typeof value === "string") {
+                        var match = value.match(/(?:s\d+\s*)?e?p?(\d+)/i);
+                        if (match) value = match[1];
+                    }
+                    return Number(value == null ? 0 : value);
+                }
                 var selected = null;
                 var streamTargetUrl = detail && typeof detail.url === "string" && detail.url
-                    ? detail.url : item.url;
-                if (kind === "tv" && !episodes.length && !(detail && Array.isArray(detail.streams))) return [];
+                    ? detail.url : itemUrl;
+                if (kind === "tv" && !episodes.length && !(detail && Array.isArray(detail.streams))) {
+                    throw new Error("SkyStream detail loaded, but no episode list was found");
+                }
                 if (episodes.length) {
                     selected = kind === "tv"
                         ? episodes.find(function(entry) {
-                            return Number(entry.season) === Number(season || 0) &&
-                                Number(entry.episode) === Number(episode || 0);
+                            return episodeSeason(entry) === Number(season || 0) &&
+                                episodeNumber(entry) === Number(episode || 0);
                         })
                         : (episodes.find(function(entry) {
-                            return Number(entry.season) === 0 && Number(entry.episode) === 0;
+                            return episodeSeason(entry) === 0 && episodeNumber(entry) === 0;
                         }) || episodes[0]);
-                    if (!selected) return [];
-                    if (selected.url) streamTargetUrl = selected.url;
+                    if (!selected) throw new Error("Requested episode S" + season + "E" + episode + " was not present in the provider detail response");
+                    var episodeUrl = selected.url || selected.link || selected.href || selected.streamUrl || selected.stream_url;
+                    if (episodeUrl) streamTargetUrl = episodeUrl;
                 }
-                if (!streamTargetUrl) return [];
-                var inlineStreams = selected && Array.isArray(selected.streams) ? selected.streams :
-                    (detail && Array.isArray(detail.streams) ? detail.streams : null);
+                if (!streamTargetUrl) throw new Error("SkyStream episode did not contain a URL for stream extraction");
+                // SkyStream model constructors initialize streams to an empty array even
+                // when loadStreams must be called. Only use inline results when non-empty.
+                var inlineStreams = selected && Array.isArray(selected.streams) && selected.streams.length
+                    ? selected.streams : (!selected && detail && Array.isArray(detail.streams) && detail.streams.length
+                        ? detail.streams : null);
+                if (inlineStreams == null && typeof globalThis.loadStreams !== "function") {
+                    throw new Error("SkyStream provider does not expose loadStreams()");
+                }
                 var streamsResponse = inlineStreams
                     ? { success: true, data: inlineStreams }
                     : await __sky_invoke(globalThis.loadStreams, [streamTargetUrl]);
-                var streams = streamsResponse && streamsResponse.success && Array.isArray(streamsResponse.data)
-                    ? streamsResponse.data : [];
-                return streams.filter(function(stream) { return stream && stream.url; }).map(function(stream) {
+                var streams = __sky_items(streamsResponse, ["streams", "items", "results", "sources", "links", "videos", "files"]);
+                if (!streams.length) {
+                    var responseType = streamsResponse == null ? "null" : typeof streamsResponse;
+                    throw new Error("SkyStream loadStreams() returned no playable sources (response type: " + responseType + ")");
+                }
+                var playableStreams = streams.filter(function(stream) {
+                    return stream && (stream.url || stream.link || stream.file || stream.src ||
+                        stream.streamUrl || stream.stream_url || stream.infoHash);
+                });
+                if (!playableStreams.length) throw new Error("SkyStream returned source entries without a playable URL or torrent hash");
+                return playableStreams.map(function(stream) {
+                    var rawStreamUrl = stream.url || stream.link || stream.file || stream.src ||
+                        stream.streamUrl || stream.stream_url ||
+                        (stream.infoHash ? "magnet:?xt=urn:btih:" + encodeURIComponent(String(stream.infoHash)) : "");
+                    if (rawStreamUrl && typeof rawStreamUrl === "object") rawStreamUrl = rawStreamUrl.url || rawStreamUrl.href || "";
+                    var resolved = __sky_resolve_magic_url(rawStreamUrl, stream.headers || {});
                     return {
                         title: title,
                         name: stream.name || stream.source || "SkyStream",
                         provider: $pluginNameJson,
-                        url: stream.url,
+                        url: resolved.url,
+                        inlinePlaylist: resolved.inlinePlaylist,
                         quality: stream.quality || null,
                         size: stream.size || null,
                         language: stream.language || null,
-                        type: stream.type || (String(stream.url).indexOf("magnet:") === 0
-                            ? "torrent" : (stream.isM3U8 ? "m3u8" : null)),
+                        type: stream.type || (String(rawStreamUrl).indexOf("magnet:") === 0
+                            ? "torrent" : (stream.isM3U8 || /\\.m3u8(?:[?#]|$)/i.test(String(rawStreamUrl)) ? "m3u8" : null)),
                         seeders: stream.seeders == null ? null : (Number(stream.seeders) || null),
                         peers: stream.peers == null ? null : (Number(stream.peers) || null),
-                        infoHash: stream.infoHash || ((String(stream.url).match(/btih:([^&]+)/i) || [])[1] || null),
+                        infoHash: stream.infoHash || ((String(rawStreamUrl).match(/btih:([^&]+)/i) || [])[1] || null),
                         subtitles: Array.isArray(stream.subtitles)
                             ? stream.subtitles.filter(function(subtitle) { return subtitle && subtitle.url; })
                                 .map(function(subtitle) {
                                     return {
-                                        url: subtitle.url,
+                                        url: __sky_resolve_magic_url(subtitle.url, subtitle.headers || stream.headers || {}).url,
                                         language: subtitle.language || subtitle.lang || subtitle.label || subtitle.name || "und",
                                         name: subtitle.name || subtitle.label || null,
-                                        headers: __sky_normalize_headers(subtitle.headers || stream.headers || {})
+                                        headers: __sky_resolve_magic_url(subtitle.url, subtitle.headers || stream.headers || {}).headers
                                     };
                                 })
                             : null,
@@ -1595,7 +2030,21 @@ actual object PluginRepository {
                         drmKid: stream.drmKid || null,
                         drmKey: stream.drmKey || null,
                         licenseUrl: stream.licenseUrl || null,
-                        headers: __sky_normalize_headers(stream.headers || {})
+                        headers: resolved.headers,
+                        behaviorHints: {
+                            proxyHeaders: resolved.proxyHeaders ||
+                                (stream.behaviorHints && stream.behaviorHints.proxyHeaders
+                                    ? {
+                                        request: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.request || {}),
+                                        response: __sky_normalize_headers(stream.behaviorHints.proxyHeaders.response || {})
+                                    }
+                                    : (stream.proxyHeaders && typeof stream.proxyHeaders === "object"
+                                        ? {
+                                            request: __sky_normalize_headers(stream.proxyHeaders.request || {}),
+                                            response: __sky_normalize_headers(stream.proxyHeaders.response || {})
+                                        }
+                                        : null))
+                        }
                     };
                 });
             };

@@ -909,7 +909,9 @@ internal object JsBindings {
             for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
             return bytes;
         }
-        globalThis.crypto.decryptAES = async function(data, key, iv, options) {
+        // The SkyStream SDK exposes decryptAES as a synchronous helper. Keep
+        // that contract: plugins may use its return value without awaiting it.
+        globalThis.crypto.decryptAES = function(data, key, iv, options) {
             options = options || {};
             var requestedMode = String(options.mode || 'cbc').toUpperCase();
             var mode = requestedMode === 'CBC' || requestedMode === 'AES-CBC'
@@ -919,17 +921,8 @@ internal object JsBindings {
             var keyBytes = __sky_base64_to_bytes(key);
             var ivBytes = __sky_base64_to_bytes(iv);
             var cipherBytes = __sky_base64_to_bytes(data);
-            var cryptoKey = await globalThis.crypto.subtle.importKey(
-                'raw',
-                keyBytes,
-                { name: mode },
-                false,
-                ['decrypt']
-            );
-            var algorithm = { name: mode, iv: ivBytes };
-            if (mode === 'AES-GCM' && options.tagLength) algorithm.tagLength = options.tagLength;
-            var plaintext = await globalThis.crypto.subtle.decrypt(algorithm, cryptoKey, cipherBytes);
-            return new TextDecoder().decode(new Uint8Array(plaintext));
+            var plaintext = __nativeAesBytes(false, mode, keyBytes, ivBytes, cipherBytes);
+            return new TextDecoder().decode(plaintext);
         };
 
         // WebAssembly placeholder

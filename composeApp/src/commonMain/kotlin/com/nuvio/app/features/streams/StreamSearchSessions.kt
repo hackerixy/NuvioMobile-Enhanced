@@ -2,7 +2,6 @@ package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
-import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
@@ -172,15 +171,13 @@ internal object StreamSearchSessions {
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
-                            val startedDuringPlayback = PlaybackActivity.isActive
+                            // Do not cancel pending plugin sources when an addon stream starts
+                            // playback. The selected episode must still collect every enabled
+                            // addon and plugin result for its source picker.
                             launchStreamSearchTasks(
                                 targets = targets,
                                 forceRefresh = forceRefresh,
-                                skipPlugins = {
-                                    val skip = !startedDuringPlayback && PlaybackActivity.isActive
-                                    if (skip) session.pluginsSkipped = true
-                                    skip
-                                },
+                                skipPlugins = { false },
                             ) { completion ->
                                 session.progress.update { it.copy(completions = it.completions + completion) }
                             }

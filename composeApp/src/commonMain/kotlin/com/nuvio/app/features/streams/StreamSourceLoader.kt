@@ -263,13 +263,17 @@ internal object StreamSourceLoader {
         val debridSettings = DebridSettingsRepository.snapshot()
         fun present(group: AddonStreamGroup) = presentStreamGroup(group, streamBadgeRules, debridSettings)
 
-        if (embeddedStreams.isNotEmpty()) {
-            val group = embeddedStreamGroup(embeddedStreams)
-            return present(group).streams
-        }
-
         val targets = resolveTargets(type = type, videoId = videoId, season = season, episode = episode)
-        val sources =
+        // Embedded catalog streams are one source, not a reason to skip installed addons
+        // and scraper plugins. Query every enabled source for the selected title.
+        val embeddedSources = if (embeddedStreams.isNotEmpty()) {
+            listOf(StreamSource(embeddedStreams.first().addonName, EMBEDDED_ADDON_ID) {
+                embeddedStreamGroup(embeddedStreams)
+            })
+        } else {
+            emptyList()
+        }
+        val sources = embeddedSources +
             targets.streamAddons.filter { includeAddon(it.addonName) }.map { addon ->
                 StreamSource(addon.addonName, addon.addonId) {
                     val group = fetchAddonGroup(addon, type, videoId, forceRefresh = false)
@@ -284,6 +288,7 @@ internal object StreamSourceLoader {
                             addonId = providerGroup.addonId,
                             streams = completion.streams.sortedForGroupedDisplay(),
                             isLoading = false,
+                            error = completion.error,
                         )
                     }
                 }
@@ -330,7 +335,11 @@ internal object StreamSourceLoader {
                 if (groups.size == 1) {
                     groups.first()
                 } else {
-                    groups.first().copy(streams = groups.flatMap { it.streams }.sortedForGroupedDisplay())
+                    groups.first().copy(
+                        streams = groups.flatMap { it.streams }.sortedForGroupedDisplay(),
+                        error = groups.mapNotNull { it.error?.takeIf(String::isNotBlank) }
+                            .distinct().joinToString("; ").ifBlank { null },
+                    )
                 }
             }
         return StreamAutoPlaySelector.orderAddonStreams(
