@@ -1849,7 +1849,26 @@ actual object PluginRepository {
                 var metadata = await metadataResponse.json();
                 var title = metadata.title || metadata.name || metadata.original_title || metadata.original_name;
                 if (!title) throw new Error("TMDB metadata response did not contain a title");
-                var searchArgs = globalThis.search.length >= 2 ? [title, 1] : [title];
+                // SkyStream has two supported search contracts:
+                //   search(query, cb)
+                //   search(query, page, cb)
+                // A blind arity >= 2 check mistakes the callback in the first
+                // contract for a page number, so the callback is never invoked.
+                function __sky_search_args(fn, query) {
+                    if (fn.length >= 3) return [query, 1];
+                    if (fn.length === 2) {
+                        var signature = "";
+                        try { signature = Function.prototype.toString.call(fn); } catch (_) {}
+                        var parameterText = (signature.match(/^[^(]*\\(([^)]*)\\)/) || [])[1] || "";
+                        var secondParameter = parameterText.split(",")[1] || "";
+                        if (/cb|callback|done|complete|success|resolve/i.test(secondParameter.trim())) {
+                            return [query];
+                        }
+                        return [query, 1];
+                    }
+                    return [query];
+                }
+                var searchArgs = __sky_search_args(globalThis.search, title);
                 var searchResponse = await __sky_invoke(globalThis.search, searchArgs);
                 var candidates = __sky_items(searchResponse, ["results", "items", "list", "providers", "titles"]);
 
