@@ -1771,15 +1771,15 @@ actual object PluginRepository {
                         "?api_key=" + encodeURIComponent(key)
                     );
                 }
-                if (!metadataResponse.ok) return [];
+                if (!metadataResponse.ok) { console.warn("SkyStream metadata request failed", metadataResponse.status); return []; }
                 var metadata = await metadataResponse.json();
                 var title = metadata.title || metadata.name;
-                if (!title) return [];
+                if (!title) { console.warn("SkyStream metadata has no title"); return []; }
                 var searchArgs = globalThis.search.length >= 3 ? [title, 1] : [title];
                 var searchResponse = await __sky_invoke(globalThis.search, searchArgs);
                 var candidates = searchResponse && searchResponse.success && Array.isArray(searchResponse.data)
                     ? searchResponse.data : [];
-                if (!candidates.length) return [];
+                if (!candidates.length) { console.warn("SkyStream search returned no candidates", requestedType); return []; }
                 function normalizeTitle(value) {
                     return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
                 }
@@ -1798,7 +1798,7 @@ actual object PluginRepository {
                 }).sort(function(left, right) { return right.score - left.score; });
                 var item = rankedCandidates.length && rankedCandidates[0].score >= 45
                     ? rankedCandidates[0].candidate : null;
-                if (!item || !item.url) return [];
+                if (!item || !item.url) { console.warn("SkyStream search found no matching title", candidates.length); return []; }
                 var detailResponse = await __sky_invoke(globalThis.load, [item.url]);
                 var detail = detailResponse && detailResponse.success ? detailResponse.data : null;
                 var episodes = detail && Array.isArray(detail.episodes) ? detail.episodes : [];
@@ -1815,7 +1815,7 @@ actual object PluginRepository {
                         : (episodes.find(function(entry) {
                             return Number(entry.season) === 0 && Number(entry.episode) === 0;
                         }) || episodes[0]);
-                    if (!selected) return [];
+                    if (!selected) { console.warn("SkyStream episode not found", season, episode, episodes.length); return []; }
                     if (selected.url) streamTargetUrl = selected.url;
                 }
                 if (!streamTargetUrl) return [];
@@ -1829,6 +1829,7 @@ actual object PluginRepository {
                     : await __sky_invoke(globalThis.loadStreams, [streamTargetUrl]);
                 var streams = streamsResponse && streamsResponse.success && Array.isArray(streamsResponse.data)
                     ? streamsResponse.data : [];
+                if (!streams.length) console.warn("SkyStream loadStreams returned no streams");
                 return streams.filter(function(stream) { return stream && stream.url; }).map(function(stream) {
                     var resolved = __sky_resolve_magic_url(stream.url, stream.headers || {});
                     return {
