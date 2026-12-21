@@ -38,6 +38,10 @@ import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 internal val PlayerPlaybackSpeedOptions: List<Float> =
     listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
+internal fun parseCustomPlaybackSpeed(value: String): Float? =
+    value.trim().removeSuffix("x").trim().toFloatOrNull()
+        ?.takeIf { it.isFinite() && it in 0.25f..4.0f }
+
 @Composable
 internal fun PlayerSpeedPopup(
     visible: Boolean,
@@ -50,8 +54,7 @@ internal fun PlayerSpeedPopup(
     val positionProvider = remember(gapPx) { AboveAnchorPositionProvider(gapPx) }
     val accent = MaterialTheme.nuvio.colors.accent
     var customSpeedText by remember(currentSpeed) { mutableStateOf(formatPlaybackSpeedLabel(currentSpeed).removeSuffix("x")) }
-    val customSpeed = customSpeedText.trim().removeSuffix("x").toFloatOrNull()
-        ?.takeIf { it.isFinite() && it in 0.25f..4.0f }
+    val customSpeed = parseCustomPlaybackSpeed(customSpeedText)
 
     Popup(
         popupPositionProvider = positionProvider,
