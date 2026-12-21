@@ -2,7 +2,7 @@ name: Build Test IPA
 
 on:
   push:
-    branches: [ios-portrait-subtitles]
+    branches: [ios-portrait-subtitles, ios-complete-player-upgrade]
     paths:
       - '.github/workflows/ios-test-build.yml'
       - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/**'
