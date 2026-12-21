@@ -20,10 +20,17 @@ data class PlayerAudioLevel(
     val isMuted: Boolean,
 )
 
+internal expect object PortraitVideoVerticalOffsetStorage {
+    fun load(): Int
+    fun save(value: Int)
+}
+
 object PlayerOrientationPreference {
     private val _portrait = MutableStateFlow(false)
     val portrait: StateFlow<Boolean> = _portrait.asStateFlow()
-    private val _portraitVideoVerticalOffsetDp = MutableStateFlow(0)
+    private val _portraitVideoVerticalOffsetDp = MutableStateFlow(
+        PortraitVideoVerticalOffsetStorage.load().coerceIn(-300, 300),
+    )
     val portraitVideoVerticalOffsetDp: StateFlow<Int> = _portraitVideoVerticalOffsetDp.asStateFlow()
 
     fun toggle() {
@@ -31,7 +38,9 @@ object PlayerOrientationPreference {
     }
 
     fun setPortraitVideoVerticalOffsetDp(value: Int) {
-        _portraitVideoVerticalOffsetDp.value = value.coerceIn(-300, 300)
+        val normalized = value.coerceIn(-300, 300)
+        _portraitVideoVerticalOffsetDp.value = normalized
+        PortraitVideoVerticalOffsetStorage.save(normalized)
     }
 
     internal fun setPortrait(value: Boolean) {
