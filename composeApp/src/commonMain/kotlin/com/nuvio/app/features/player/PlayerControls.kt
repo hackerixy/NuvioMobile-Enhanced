@@ -243,7 +243,7 @@ internal fun PlayerControlsShell(
     val glassActive = isAmbientLiquidGlassActive()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val centerControlHeight = metrics.playIconSize + maxOf(metrics.playButtonPadding, metrics.sideButtonPadding) * 2
-        val centerBottomPadding = if (useLegacyLayout) metrics.centerLift else maxOf(
+        val centerBottomPadding = if (iosTopPlayerTimeline && !useLegacyLayout) 0.dp else if (useLegacyLayout) metrics.centerLift else maxOf(
             metrics.centerLift,
             timelineHeight * 2 + centerControlHeight + 16.dp - maxHeight,
         )
@@ -435,9 +435,10 @@ internal fun PlayerControlsShell(
                 Column(
                     modifier = Modifier
                         .onSizeChanged { size -> timelineHeight = with(density) { size.height.toDp() } }
-                        .align(Alignment.BottomCenter)
+                        .align(if (iosTopPlayerTimeline) Alignment.TopCenter else Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .windowInsetsPadding(playerTimelineBottomInsets(metrics))
+                        .windowInsetsPadding(if (iosTopPlayerTimeline) playerToolbarTopInsets(metrics) else playerTimelineBottomInsets(metrics))
+                        .padding(top = if (iosTopPlayerTimeline) 64.dp else 0.dp)
                         .padding(horizontal = playerControlsHorizontalPadding(metrics)),
                 ) {
                     if (!hideDetails) {
