@@ -769,7 +769,7 @@ private fun Color.toMpvColorString(): String {
 }
 
 private fun SubtitleStyleState.toMpvSubtitlePosition(): Int =
-    (100 - (bottomOffset / 5)).coerceIn(0, 150)
+    subtitleOffsetToMpvPosition(bottomOffset)
 
 
 private fun SubtitleStyleState.toMpvSubtitleFontSize(): Float =
