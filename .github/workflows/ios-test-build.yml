@@ -2,7 +2,7 @@ name: Build Test IPA
 
 on:
   push:
-    branches: [enhanced]
+    branches: [ios-portrait-subtitles]
     paths:
       - '.github/workflows/ios-test-build.yml'
   workflow_dispatch:
