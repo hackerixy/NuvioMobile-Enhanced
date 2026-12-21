@@ -9,6 +9,7 @@ import com.nuvio.app.core.ui.DialogOption
 import com.nuvio.app.core.ui.DialogSurface
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import com.nuvio.app.features.player.localizedDescription
 import com.nuvio.app.features.player.IosTargetPrimaries
 import com.nuvio.app.features.player.IosTargetTransfer
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.PlayerOrientationPreference
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -180,6 +182,32 @@ internal fun PlaybackVideoSettings(
                         description = settings.iosTargetTransfer.label,
                         isTablet = isTablet,
                         onClick = { showIosTargetTransferDialog = true },
+                    )
+                }
+            }
+            val portraitVideoVerticalOffsetDp by PlayerOrientationPreference.portraitVideoVerticalOffsetDp.collectAsState()
+            SettingsSection(
+                title = "Portrait video positioning",
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    SettingsSliderRow(
+                        title = "Vertical screen offset",
+                        value = portraitVideoVerticalOffsetDp,
+                        valueText = { "$it dp" },
+                        valueRange = -300..300,
+                        step = 5,
+                        isTablet = isTablet,
+                        enabled = !settings.externalPlayerEnabled,
+                        onValueChange = PlayerOrientationPreference::setPortraitVideoVerticalOffsetDp,
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = "Reset portrait video position",
+                        description = "Center the video on screen",
+                        enabled = !settings.externalPlayerEnabled,
+                        isTablet = isTablet,
+                        onClick = { PlayerOrientationPreference.setPortraitVideoVerticalOffsetDp(0) },
                     )
                 }
             }
