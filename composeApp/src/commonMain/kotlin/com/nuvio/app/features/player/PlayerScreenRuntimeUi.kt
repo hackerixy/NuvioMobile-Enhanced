@@ -18,6 +18,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -172,6 +173,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val isInPip = rememberIsInPictureInPicture()
     val fold = LocalFold.current?.takeIf { !isInPip }
     val videoModifier = if (fold != null) Modifier.fillMaxWidth().height(fold.top) else Modifier.fillMaxSize()
+    val portraitPlaybackForSurface by PlayerOrientationPreference.portrait.collectAsStateWithLifecycle()
+    val portraitVideoVerticalOffsetDp by PlayerOrientationPreference.portraitVideoVerticalOffsetDp.collectAsStateWithLifecycle()
+    val videoSurfaceModifier = videoModifier.offset(
+        y = if (isIos && portraitPlaybackForSurface) portraitVideoVerticalOffsetDp.dp else 0.dp,
+    )
     val panelModifier = if (fold != null) Modifier.fillMaxSize().padding(top = fold.bottom) else Modifier.fillMaxSize()
     val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
 
@@ -365,7 +371,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     clearKeys = activeStream?.behaviorHints?.clearKeys,
                     externalSubtitles = externalSubtitles,
                     streamType = activeStreamType,
-                    modifier = videoModifier,
+                    modifier = videoSurfaceModifier,
                     playWhenReady = shouldPlay,
                     initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
                     initialProgressFraction = activeInitialProgressFraction,
