@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private const val SUBTITLE_DEVICE_PREFERENCES_VERSION = 1
+private const val SUBTITLE_DEVICE_PREFERENCES_VERSION = 2
 
 /**
  * A versioned, profile-scoped record stored only in this application installation.
@@ -60,7 +60,10 @@ private fun SubtitleDevicePreferencesRecord.toSubtitleStyleState(): SubtitleStyl
         outlineWidth = outlineWidth.coerceAtLeast(0),
         bold = bold,
         fontSizeSp = fontSizeSp.coerceIn(subtitleFontSizeRangeSp),
-        bottomOffset = bottomOffset.coerceIn(0, 500),
+        // Version 1 used half-scale offsets (0–200). Rescale them to preserve the same
+        // on-screen subtitle position under the new 0–500 control range.
+        bottomOffset = if (version == 1) (bottomOffset * 5 / 2).coerceIn(0, 500)
+        else bottomOffset.coerceIn(0, 500),
         stripSdh = stripSdh,
         useForcedSubtitles = useForcedSubtitles,
         showOnlyPreferredLanguages = showOnlyPreferredLanguages,
