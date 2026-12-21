@@ -60,7 +60,7 @@ private fun SubtitleDevicePreferencesRecord.toSubtitleStyleState(): SubtitleStyl
         outlineWidth = outlineWidth.coerceAtLeast(0),
         bold = bold,
         fontSizeSp = fontSizeSp.coerceIn(subtitleFontSizeRangeSp),
-        bottomOffset = bottomOffset.coerceIn(0, 200),
+        bottomOffset = bottomOffset.coerceIn(0, 500),
         stripSdh = stripSdh,
         useForcedSubtitles = useForcedSubtitles,
         showOnlyPreferredLanguages = showOnlyPreferredLanguages,
@@ -124,7 +124,7 @@ internal object SubtitleDevicePreferencesRepository {
 
     private fun SubtitleStyleState.normalizedForDevice(): SubtitleStyleState = copy(
         fontSizeSp = fontSizeSp.coerceIn(subtitleFontSizeRangeSp),
-        bottomOffset = bottomOffset.coerceIn(0, 200),
+        bottomOffset = bottomOffset.coerceIn(0, 500),
         outlineWidth = outlineWidth.coerceAtLeast(0),
         appearance = appearance.normalized(),
     )
