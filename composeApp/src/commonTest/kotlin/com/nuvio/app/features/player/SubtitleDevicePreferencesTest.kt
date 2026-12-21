@@ -63,6 +63,15 @@ class SubtitleDevicePreferencesTest {
     }
 
     @Test
+    fun versionOneOffsetsAreRescaledWithoutMovingExistingSubtitles() {
+        val restored = decodeSubtitleDevicePreferences(
+            """{\"version\":1,\"bottomOffset\":100}""",
+        )
+
+        assertEquals(250, restored?.bottomOffset)
+    }
+
+    @Test
     fun valuesAreClampedToSupportedPlatformRanges() {
         val restored = decodeSubtitleDevicePreferences(
             """{"version":1,"fontSizeSp":999,"bottomOffset":999,"outlineWidth":-2}""",
