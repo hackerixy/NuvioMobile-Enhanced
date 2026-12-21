@@ -136,3 +136,7 @@ internal expect object SubtitleDevicePreferencesStorage {
     fun saveForMigration(profileId: Int, value: String)
     fun remove(profileId: Int)
 }
+
+/** Converts the persisted 0–500 subtitle offset into mpv's 0–150 sub-pos range. */
+internal fun subtitleOffsetToMpvPosition(bottomOffset: Int): Int =
+    (100 - (bottomOffset.coerceIn(0, 500) / 5)).coerceIn(0, 150)
