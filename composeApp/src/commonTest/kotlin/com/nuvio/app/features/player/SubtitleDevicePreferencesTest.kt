@@ -50,7 +50,7 @@ class SubtitleDevicePreferencesTest {
         assertNull(decodeSubtitleDevicePreferences(null))
         assertNull(decodeSubtitleDevicePreferences(""))
         assertNull(decodeSubtitleDevicePreferences("{"))
-        assertNull(decodeSubtitleDevicePreferences("""{"version":2,"fontSizeSp":30}"""))
+        assertNull(decodeSubtitleDevicePreferences("""{"version":3,"fontSizeSp":30}"""))
     }
 
     @Test
