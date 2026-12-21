@@ -6,9 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -43,6 +49,9 @@ internal fun PlayerSpeedPopup(
     val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val positionProvider = remember(gapPx) { AboveAnchorPositionProvider(gapPx) }
     val accent = MaterialTheme.nuvio.colors.accent
+    var customSpeedText by remember(currentSpeed) { mutableStateOf(formatPlaybackSpeedLabel(currentSpeed).removeSuffix("x")) }
+    val customSpeed = customSpeedText.trim().removeSuffix("x").toFloatOrNull()
+        ?.takeIf { it.isFinite() && it in 0.25f..4.0f }
 
     Popup(
         popupPositionProvider = positionProvider,
@@ -51,7 +60,7 @@ internal fun PlayerSpeedPopup(
     ) {
         Column(
             modifier = Modifier
-                .width(76.dp)
+                .width(148.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .ambientLiquidGlass(
                     shape = RoundedCornerShape(14.dp),
@@ -81,6 +90,32 @@ internal fun PlayerSpeedPopup(
                         .width(64.dp),
                 )
             }
+            androidx.compose.material3.OutlinedTextField(
+                value = customSpeedText,
+                onValueChange = { value ->
+                    if (value.length <= 6 && value.all { it.isDigit() || it == '.' }) {
+                        customSpeedText = value
+                    }
+                },
+                modifier = Modifier.width(132.dp).padding(top = 6.dp),
+                singleLine = true,
+                label = { Text("Custom speed") },
+                suffix = { Text("x") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            Button(
+                onClick = { customSpeed?.let(onSpeedSelected) },
+                enabled = customSpeed != null,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Text("Apply")
+            }
+            Text(
+                text = "0.25x–4.00x",
+                color = Color.White.copy(alpha = 0.65f),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
     }
 }
