@@ -172,7 +172,7 @@ internal fun SubtitleAppearanceSettings(
             SettingsSliderRow(
                 title = stringResource(Res.string.settings_playback_subtitle_vertical_offset),
                 value = style.bottomOffset, valueText = { it.toString() },
-                valueRange = 0..900, step = 5, isTablet = isTablet, enabled = enabled,
+                valueRange = 0..500, step = 5, isTablet = isTablet, enabled = enabled,
                 onValueChange = { onStyleChanged(style.copy(bottomOffset = it)) },
             )
         }
