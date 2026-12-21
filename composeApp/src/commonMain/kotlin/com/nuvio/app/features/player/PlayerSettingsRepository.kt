@@ -1031,7 +1031,7 @@ object PlayerSettingsRepository {
         val normalized = style.copy(
             fontSizeSp = style.fontSizeSp.coerceIn(subtitleFontSizeRangeSp),
             outlineWidth = style.outlineWidth.coerceIn(subtitleOutlineWidthRange),
-            bottomOffset = style.bottomOffset.coerceIn(0, 900),
+            bottomOffset = style.bottomOffset.coerceIn(0, 500),
             appearance = style.appearance.normalized(),
         )
         if (assSubtitleStyle == normalized) return
