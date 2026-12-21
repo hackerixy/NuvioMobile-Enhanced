@@ -39,6 +39,9 @@ private var playerLandscapeLockCount = 0
 actual fun LockPlayerToLandscape() {
     remember {
         PlayerOrientationPreference.setPortrait(NSUserDefaults.standardUserDefaults.boolForKey("nuvio.player.portrait"))
+        PlayerOrientationPreference.setPortraitVideoVerticalOffsetDp(
+            NSUserDefaults.standardUserDefaults.integerForKey("nuvio.player.portraitVideoVerticalOffsetDp").toInt(),
+        )
         true
     }
     DisposableEffect(Unit) {
@@ -61,6 +64,13 @@ actual fun LockPlayerToLandscape() {
         }
     }
     val portrait by PlayerOrientationPreference.portrait.collectAsState()
+    val portraitVideoVerticalOffsetDp by PlayerOrientationPreference.portraitVideoVerticalOffsetDp.collectAsState()
+    LaunchedEffect(portraitVideoVerticalOffsetDp) {
+        NSUserDefaults.standardUserDefaults.setInteger(
+            portraitVideoVerticalOffsetDp.toLong(),
+            forKey = "nuvio.player.portraitVideoVerticalOffsetDp",
+        )
+    }
     LaunchedEffect(portrait) {
         NSUserDefaults.standardUserDefaults.setBool(portrait, forKey = "nuvio.player.portrait")
         NSNotificationCenter.defaultCenter.postNotificationName(
