@@ -65,7 +65,7 @@ class SubtitleDevicePreferencesTest {
     @Test
     fun versionOneOffsetsAreRescaledWithoutMovingExistingSubtitles() {
         val restored = decodeSubtitleDevicePreferences(
-            """{\"version\":1,\"bottomOffset\":100}""",
+            """{"version":1,"bottomOffset":100}""",
         )
 
         assertEquals(250, restored?.bottomOffset)
