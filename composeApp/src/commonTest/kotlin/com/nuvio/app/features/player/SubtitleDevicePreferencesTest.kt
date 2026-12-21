@@ -54,6 +54,15 @@ class SubtitleDevicePreferencesTest {
     }
 
     @Test
+    fun subtitleOffsetMapsAcrossTheFullNativePositionRange() {
+        assertEquals(100, subtitleOffsetToMpvPosition(0))
+        assertEquals(50, subtitleOffsetToMpvPosition(250))
+        assertEquals(0, subtitleOffsetToMpvPosition(500))
+        assertEquals(100, subtitleOffsetToMpvPosition(-20))
+        assertEquals(0, subtitleOffsetToMpvPosition(900))
+    }
+
+    @Test
     fun valuesAreClampedToSupportedPlatformRanges() {
         val restored = decodeSubtitleDevicePreferences(
             """{"version":1,"fontSizeSp":999,"bottomOffset":999,"outlineWidth":-2}""",
