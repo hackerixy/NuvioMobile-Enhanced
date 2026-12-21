@@ -5,6 +5,8 @@ on:
     branches: [ios-portrait-subtitles]
     paths:
       - '.github/workflows/ios-test-build.yml'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/**'
+      - 'composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/**'
   workflow_dispatch:
     inputs:
       configuration:
