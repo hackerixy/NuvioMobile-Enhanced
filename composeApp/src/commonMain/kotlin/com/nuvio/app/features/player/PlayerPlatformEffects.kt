@@ -23,9 +23,15 @@ data class PlayerAudioLevel(
 object PlayerOrientationPreference {
     private val _portrait = MutableStateFlow(false)
     val portrait: StateFlow<Boolean> = _portrait.asStateFlow()
+    private val _portraitVideoVerticalOffsetDp = MutableStateFlow(0)
+    val portraitVideoVerticalOffsetDp: StateFlow<Int> = _portraitVideoVerticalOffsetDp.asStateFlow()
 
     fun toggle() {
         _portrait.value = !_portrait.value
+    }
+
+    fun setPortraitVideoVerticalOffsetDp(value: Int) {
+        _portraitVideoVerticalOffsetDp.value = value.coerceIn(-300, 300)
     }
 
     internal fun setPortrait(value: Boolean) {
