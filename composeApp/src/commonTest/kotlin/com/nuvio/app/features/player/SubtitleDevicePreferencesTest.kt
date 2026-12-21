@@ -16,7 +16,7 @@ class SubtitleDevicePreferencesTest {
             outlineWidth = 4,
             bold = true,
             fontSizeSp = 30,
-            bottomOffset = 72,
+            bottomOffset = 500,
             stripSdh = true,
             useForcedSubtitles = true,
             showOnlyPreferredLanguages = true,
@@ -60,7 +60,7 @@ class SubtitleDevicePreferencesTest {
         )
 
         assertEquals(subtitleFontSizeRangeSp.last, restored?.fontSizeSp)
-        assertEquals(200, restored?.bottomOffset)
+        assertEquals(500, restored?.bottomOffset)
         assertEquals(0, restored?.outlineWidth)
     }
 }
